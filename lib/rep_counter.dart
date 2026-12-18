@@ -72,7 +72,7 @@ class RepCounterConfig {
     this.flareFrames = 4,
     this.minKneeVisibility = 0.15,
     this.kneeFrames = 3,
-    this.kneeOnFloorRatio = 0.1,
+    this.kneeOnFloorRatio = 0.07,
     this.kneeLiftedRatio = 0.55,
   });
 
@@ -152,7 +152,8 @@ class RepCounterConfig {
 
   /// Knee height above the hands, as a share of the shoulder-to-hand reach.
   /// Knee push-ups sit near 0 and a normal plank near 1. At or below this
-  /// share the knees count as on the floor.
+  /// share the knees count as on the floor. Kept small because camera angle
+  /// and pose noise can push a lifted knee close to the hands.
   final double kneeOnFloorRatio;
 
   /// In knee mode, at or above this share the knees count as lifted off the
@@ -795,10 +796,10 @@ class PushupRepCounter {
   /// shoulder-to-hand reach. Near 0 means the knee is on the floor. Null when
   /// the model does not see the knee, or when the arm is too short to compare.
   ///
-  /// The 3D body points do not depend on the camera angle. The image points
-  /// show what the camera really sees. When both are there and they disagree,
-  /// the smaller value wins: a lifted knee always reads high, so a low reading
-  /// means the knee is down.
+  /// The 3D body points do not depend on the camera angle, so they win when
+  /// present. The image points can read a lifted knee as low when the camera
+  /// sits near the floor or looks from the side. The image points are only a
+  /// fallback when the model has no 3D points.
   double? _kneeLift(
     List<PosePoint> landmarks,
     List<PosePoint3D>? world,
@@ -851,9 +852,8 @@ class PushupRepCounter {
       }
     }
 
-    if (imageLift == null) return worldLift;
-    if (worldLift == null) return imageLift;
-    return math.min(imageLift, worldLift);
+    if (worldLift != null) return worldLift;
+    return imageLift;
   }
 
   /// Angle in degrees between the upper arm (shoulder to elbow) and the torso

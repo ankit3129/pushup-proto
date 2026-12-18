@@ -7,12 +7,15 @@ Shared note between coding agents. Read it before you start. Update it before yo
 - Branch: main.
 - Long-term goal: a mobile competitive app with Elo matchmaking and
   1-minute push-up matches. See OWNER_GOAL.md.
-- Last change: packaged the web prototype as an installable app with its own
-  icon, app manifest, mobile camera HUD, and GitHub Pages notes in README.
-- Latest counter tuning: knee-on-floor threshold 0.10. Normal mode checks the
-  knees at the top and ignores hidden knees during the descent.
-- Last verified: flutter analyze (no issues), flutter test (40 passed),
-  flutter build web --release (ok).
+- Last change: fixed Normal mode blocking good reps with lifted knees. The
+  knee height now uses the 3D world points when present, and the knee-on-floor
+  threshold is 0.07.
+- Latest counter tuning: knee-on-floor threshold 0.07. The knee height now
+  uses the 3D world points when present, because the image points can read a
+  lifted knee as low from a side or floor camera. Normal mode checks the knees
+  at the top and ignores hidden knees during the descent.
+- Last verified: flutter analyze (no issues), flutter test (41 passed). The
+  web build was not rerun for this change.
 - App served at http://127.0.0.1:8080/ (static server).
 - No real-camera test done yet for the two push-up modes.
 
@@ -31,6 +34,21 @@ Shared note between coding agents. Read it before you start. Update it before yo
 
 ## Done in the last change
 
+Fixed a real-camera report: Normal mode rejected reps and said the knees were
+on the floor, even when the knees were lifted.
+
+- Root cause: the knee check took the lower of the 3D reading and the image
+  reading. A side or floor camera can make a lifted knee sit at the same image
+  height as the hand, so the image reading was low and blocked the rep.
+- `_kneeLift` now uses the 3D world points first. It uses the image points
+  only when the 3D points are missing.
+- `kneeOnFloorRatio` lowered from 0.10 to 0.07 for more room for pose noise.
+- New test: lifted knees count when the image height reads low.
+- Note for the mobile app: rebuild the APK with this code. The old APK still
+  has the bug.
+
+## Done in the change before that
+
 Made the web prototype feel and install like an app, with no new features
 beyond the camera and counter.
 
@@ -46,7 +64,7 @@ beyond the camera and counter.
   the right `--base-href`, test, privacy, and the mobile Elo plan.
 - Bumped pubspec version to 0.1.0+1.
 
-## Done in the change before that
+## Done two changes ago
 
 On a real camera the upper body hides the knees while going down. The counter
 saw the knees at the top, then lost them mid-rep, warned "move back", and did
@@ -69,6 +87,8 @@ The earlier round was too strict on a real camera. These changes loosen it:
 
 - Knee reading now uses both the 3D points and the image points and takes the
   smaller lift value. A knee on the floor reads low from either source.
+  (Changed later: the 3D points now win, because the image value can read a
+  lifted knee as low.)
 - Knee confidence gate lowered to 0.15 (`minKneeVisibility`) and knees just
   outside the frame edge up to 0.1 are still read, because floor knees are
   often partly hidden or near the edge.
@@ -100,6 +120,8 @@ The earlier round was too strict on a real camera. These changes loosen it:
   0.18 or raise `handMoveFrames`.
 - If floor knees in Normal mode still count, lower `kneeOnFloorRatio` or raise
   `minKneeVisibility`.
+- If Normal mode still rejects lifted knees, check that the mobile pose code
+  passes 3D world landmarks to `PushupRepCounter.update`.
 - Fix issues the user reports, one by one.
 
 ## Open issues

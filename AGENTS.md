@@ -36,7 +36,7 @@ Run from the project root. Flutter is at C:/Users/ankit/flutter; add it to PATH 
 - lib/live_pose_stub.dart: non-web stub with setMode.
 - lib/main.dart: UI. Mode selector, side panel, message banner, setup panel.
 - lib/camera_preview_web.dart: video + skeleton painter. Full-body points include knees (25, 26).
-- test/rep_counter_test.dart: synthetic pose() and worldPose() helpers, Sim class, 32 tests.
+- test/rep_counter_test.dart: synthetic pose() and worldPose() helpers, Sim class, 41 tests.
 
 ## Features already done
 
@@ -48,6 +48,8 @@ Run from the project root. Flutter is at C:/Users/ankit/flutter; add it to PATH 
 - Two modes: Normal push-ups and Knee push-ups.
   - Normal mode rejects knee push-ups and says knees are on the floor.
   - Knee mode rejects lifted knees at the top.
+  - The knee height uses the 3D world points when present. Image points are
+    only a fallback, because camera angle can make a lifted knee read low.
 
 ## Rules for changes
 

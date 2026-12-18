@@ -691,6 +691,19 @@ void main() {
     expect(sim.doRep().reps, 1);
   });
 
+  test('normal mode counts lifted knees when the image reads low', () {
+    // A low side camera can put the knee at the same image height as the
+    // hand, even when the knee is off the floor. The 3D points still show
+    // the knee is lifted, so the rep must count.
+    final sim = Sim(flareDeg: 45, kneeRatio: 0.95);
+    sim.patch = (points) {
+      final out = [...points];
+      out[26] = PosePoint(x: out[26].x, y: out[16].y, visibility: 0.9);
+      return out;
+    };
+    expect(sim.doRep().reps, 1);
+  });
+
   test('normal mode rejects knee push-ups when the picked knee is hidden', () {
     final sim = Sim(flareDeg: 45, kneeRatio: 0.05);
     // A side view: the knee on the picked arm side hides behind the body. The

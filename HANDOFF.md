@@ -5,7 +5,7 @@ Shared note between coding agents. Read it before you start. Update it before yo
 ## Current state
 
 - Branch: main.
-- Last commit: 39a20c2. Normal mode checks the knees at the top and ignores
+- Last commit: 775418b. Normal mode checks the knees at the top and ignores
   hidden knees during the descent.
 - Last change: Normal mode checks the knees at the top, before the rep
   starts, and ignores the knees if the upper body hides them while going down.

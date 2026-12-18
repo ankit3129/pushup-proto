@@ -17,6 +17,7 @@ List<PosePoint> pose({
   double aspect = _aspect,
   bool legsVisible = true,
   double armScale = 1.0,
+  bool bothArms = false,
 }) {
   final points = List.generate(
     33,
@@ -67,6 +68,14 @@ List<PosePoint> pose({
       points[25] = p(shoulderX - 0.29, shoulderY);
     }
   }
+  if (bothArms) {
+    final otherShoulder = rightSide ? 11 : 12;
+    final otherElbow = rightSide ? 13 : 14;
+    final otherWrist = rightSide ? 15 : 16;
+    points[otherShoulder] = p(shoulderX, shoulderY);
+    points[otherElbow] = p(scaledElbowX, scaledElbowY);
+    points[otherWrist] = p(wristX, wristY);
+  }
   return points;
 }
 
@@ -77,6 +86,7 @@ List<PosePoint3D> worldPose({
   required double flareDeg,
   bool rightSide = true,
   double kneeRatio = 0.95,
+  double? otherFlareDeg,
 }) {
   final points = List.generate(33, (_) => const PosePoint3D(x: 0, y: 0, z: 0));
   final f = flareDeg * math.pi / 180;
@@ -101,6 +111,27 @@ List<PosePoint3D> worldPose({
     points[27] = ankle;
     points[25] = knee;
   }
+  if (otherFlareDeg != null) {
+    final g = otherFlareDeg * math.pi / 180;
+    final otherElbow = PosePoint3D(
+      x: 0.3 * math.cos(g),
+      y: 0,
+      z: -0.3 * math.sin(g),
+    );
+    if (rightSide) {
+      points[11] = shoulder;
+      points[13] = otherElbow;
+      points[15] = wrist;
+      points[23] = hip;
+      points[27] = ankle;
+    } else {
+      points[12] = shoulder;
+      points[14] = otherElbow;
+      points[16] = wrist;
+      points[24] = hip;
+      points[28] = ankle;
+    }
+  }
   return points;
 }
 
@@ -112,6 +143,8 @@ class Sim {
     this.legsVisible = true,
     this.flareDeg,
     this.kneeRatio,
+    this.otherFlareDeg,
+    this.bothArmsVisible = false,
   }) : counter = PushupRepCounter(config);
 
   final PushupRepCounter counter;
@@ -124,9 +157,19 @@ class Sim {
   /// is straight down, so the flare there is 90 degrees.
   double? flareDeg;
 
+  /// Flare angle for the arm on the other side of the body.
+  double? otherFlareDeg;
+
+  /// When true, the image points show both arms, as in a front view.
+  bool bothArmsVisible;
+
   /// When set, the world landmarks carry knees at this height ratio. Near 0
   /// means knees on the floor, near 1 means knees lifted.
   double? kneeRatio;
+
+  /// Runs on every image pose before the counter sees it. Tests use it to hide
+  /// or move one body point.
+  List<PosePoint> Function(List<PosePoint> points)? patch;
   final List<CounterUpdate> updates = [];
   double _t = 0;
   double _currentElbow = 170;
@@ -137,12 +180,16 @@ class Sim {
     if (next != null) _last = next;
     final flare = flareDeg;
     final kr = kneeRatio;
-    final world = (flare == null && kr == null)
+    final other = otherFlareDeg;
+    final world = (flare == null && kr == null && other == null)
         ? null
         : worldPose(
             flareDeg: _currentElbow >= 150 ? 90 : (flare ?? 45),
             rightSide: rightSide,
             kneeRatio: kr ?? 0.95,
+            otherFlareDeg: other == null
+                ? null
+                : (_currentElbow >= 150 ? 90 : other),
           );
     final update = counter.update(
       _last,
@@ -170,7 +217,7 @@ class Sim {
     double armScale = 1.0,
   }) {
     _currentElbow = elbowDeg;
-    return pose(
+    final points = pose(
       elbowDeg: elbowDeg,
       bodySag: bodySag,
       wristShift: wristShift,
@@ -179,7 +226,10 @@ class Sim {
       aspect: aspect,
       legsVisible: legsVisible,
       armScale: armScale,
+      bothArms: bothArmsVisible,
     );
+    final patch = this.patch;
+    return patch == null ? points : patch(points);
   }
 
   void ramp({
@@ -540,6 +590,22 @@ void main() {
     expect(sim.doRep().reps, 1);
   });
 
+  test('elbow flare over the limit does not count', () {
+    final sim = Sim(flareDeg: 75);
+    expect(sim.doRep().reps, 0);
+    expect(sim.updates.any((u) => u.formOk == false), isTrue);
+  });
+
+  test('a flared far arm still blocks the rep', () {
+    // The near arm is tucked, but the far arm swings out to the side.
+    final sim = Sim(flareDeg: 45, otherFlareDeg: 92, bothArmsVisible: true);
+    expect(sim.doRep().reps, 0);
+    expect(
+      sim.updates.any((u) => u.message.contains('elbows closer to your body')),
+      isTrue,
+    );
+  });
+
   test('missing landmarks do not throw', () {
     final counter = PushupRepCounter();
     final result = counter.update(const [], timestampMs: 100);
@@ -589,6 +655,36 @@ void main() {
   test('normal mode counts lifted knees', () {
     final sim = Sim(flareDeg: 45, kneeRatio: 0.95);
     expect(sim.doRep().reps, 1);
+  });
+
+  test('normal mode rejects knee push-ups when the picked knee is hidden', () {
+    final sim = Sim(flareDeg: 45, kneeRatio: 0.05);
+    // A side view: the knee on the picked arm side hides behind the body. The
+    // far knee is in view and rests on the floor next to the hands.
+    sim.patch = (points) {
+      final out = [...points];
+      out[26] = PosePoint(x: out[26].x, y: out[26].y, visibility: 0.12);
+      out[25] = const PosePoint(x: 0.31, y: 0.66, visibility: 0.9);
+      out[11] = const PosePoint(x: 0.606, y: 0.48, visibility: 0.9);
+      out[15] = const PosePoint(x: 0.62, y: 0.66, visibility: 0.9);
+      return out;
+    };
+    final result = sim.doRep();
+    expect(result.reps, 0);
+    expect(result.kneeLift, isNotNull);
+    expect(result.kneeLift!, lessThan(0.25));
+    expect(sim.updates.any((u) => u.message.contains('knee push-up')), isTrue);
+  });
+
+  test('normal mode ignores a knee that is out of the frame', () {
+    final sim = Sim(flareDeg: 45, kneeRatio: 0.95);
+    sim.patch = (points) {
+      final out = [...points];
+      out[26] = const PosePoint(x: 0.55, y: 1.2, visibility: 0.9);
+      return out;
+    };
+    expect(sim.doRep().reps, 1);
+    expect(sim.counter.snapshot.kneeLift, isNull);
   });
 
   test('knee mode counts knee push-ups', () {

@@ -66,7 +66,7 @@ class RepCounterConfig {
     this.dCutoff = 1.0,
     this.topArmRatio = 0.92,
     this.bottomArmRatio = 0.80,
-    this.maxElbowFlare = 70,
+    this.maxElbowFlare = 65,
     this.flareBendAngle = 125,
     this.flareBendReach = 0.86,
     this.kneeOnFloorRatio = 0.25,
@@ -159,6 +159,7 @@ class CounterUpdate {
     required this.lostMs,
     required this.upperBodyOnly,
     this.elbowFlare,
+    this.kneeLift,
   });
 
   static const initial = CounterUpdate(
@@ -187,6 +188,11 @@ class CounterUpdate {
   /// Angle between the upper arm and the torso in degrees, or null when the
   /// 3D body points are missing or the elbows are not bent.
   final double? elbowFlare;
+
+  /// How high the knee sits above the hand, as a share of the shoulder-to-hand
+  /// reach. Near 0 means the knees are on the floor. Null when the model does
+  /// not see a knee.
+  final double? kneeLift;
 
   /// Smoothed shoulder-hip-ankle angle in degrees, or null when the legs are
   /// not in view.
@@ -541,21 +547,18 @@ class PushupRepCounter {
 
     // Knee check: how high the knees sit above the hands, as a share of the
     // shoulder-to-hand reach. Near 0 = knees on the floor (knee push-up).
-    // Near 1 = knees lifted (normal plank). The 3D body points do not depend
-    // on the camera angle. Without them, use the image points.
+    // Near 1 = knees lifted (normal plank). Both knees are checked, because in
+    // a side view one knee hides behind the other, and the arm side the
+    // counter picked may be the hidden one. The knee the model sees best wins.
     double? kneeRatio;
-    final spec = chosen.name == 'left' ? _left : _right;
-    if (landmarks[spec.knee].visibility >= config.minVisibility) {
-      if (worldLandmarks != null && worldLandmarks.length >= 33) {
-        final arm = _distance3D(
-          worldLandmarks[spec.shoulder],
-          worldLandmarks[spec.wrist],
-        );
-        final lift = worldLandmarks[spec.wrist].y - worldLandmarks[spec.knee].y;
-        if (arm > 1e-6) kneeRatio = lift / arm;
-      } else if (armSpan > 1e-6) {
-        final lift = wristY - landmarks[spec.knee].y;
-        kneeRatio = lift / armSpan;
+    var bestKneeConfidence = -1.0;
+    for (final side in const [_left, _right]) {
+      final reading = _kneeLift(landmarks, worldLandmarks, side);
+      if (reading == null) continue;
+      final confidence = landmarks[side.knee].visibility;
+      if (confidence > bestKneeConfidence) {
+        bestKneeConfidence = confidence;
+        kneeRatio = reading;
       }
     }
     final kneesOnFloor =
@@ -576,22 +579,37 @@ class PushupRepCounter {
     // Elbow flare: the angle between the upper arm and the torso in 3D. The
     // check runs only while the elbows are bent. At the top of the plank the
     // arm is straight down, so the angle is near 90 degrees for everyone.
+    // Both arms are checked and the wider angle wins, so a flared arm still
+    // shows up when the other arm is hidden or reads small.
     double? flare;
     final bentForFlare =
         elbow <= config.flareBendAngle ||
         (_topArmSpan > 0 && armSpan / _topArmSpan <= config.flareBendReach);
-    if (worldLandmarks != null && worldLandmarks.length >= 33) {
-      final rawFlare = _flareAngle(
-        worldLandmarks[spec.shoulder],
-        worldLandmarks[spec.elbow],
-        worldLandmarks[spec.hip],
-      );
-      if (rawFlare != null && bentForFlare) {
-        flare = _flareFilter.filter(rawFlare, dt);
+    if (bentForFlare && worldLandmarks != null && worldLandmarks.length >= 33) {
+      double? widest;
+      for (final side in const [_left, _right]) {
+        if (landmarks[side.shoulder].visibility < config.minVisibility) {
+          continue;
+        }
+        if (landmarks[side.elbow].visibility < config.minVisibility) continue;
+        final raw = _flareAngle(
+          worldLandmarks[side.shoulder],
+          worldLandmarks[side.elbow],
+          worldLandmarks[side.hip],
+        );
+        if (raw == null) continue;
+        if (widest == null || raw > widest) widest = raw;
+      }
+      if (widest != null) {
+        flare = _flareFilter.filter(widest, dt);
         if (_phase != CounterPhase.waiting && flare > config.maxElbowFlare) {
           _flareOk = false;
         }
       }
+    } else {
+      // Start each descent with a fresh reading. A wide angle from the last rep
+      // must not carry over and spoil the next one.
+      _flareFilter.reset();
     }
 
     if (_phase == CounterPhase.waiting) {
@@ -719,6 +737,7 @@ class PushupRepCounter {
       lostMs: 0,
       upperBodyOnly: !fullBody,
       elbowFlare: flare,
+      kneeLift: kneeRatio,
     );
     return _last;
   }
@@ -730,6 +749,51 @@ class PushupRepCounter {
     final dy = a.y - b.y;
     final dz = a.z - b.z;
     return math.sqrt(dx * dx + dy * dy + dz * dz);
+  }
+
+  /// How high one knee sits above that side's hand, as a share of the
+  /// shoulder-to-hand reach. Near 0 means the knee is on the floor. Null when
+  /// the model does not see the knee, or when the arm is too short to compare.
+  ///
+  /// The 3D body points do not depend on the camera angle, so they win. When
+  /// they are missing, the image points give the same reading.
+  double? _kneeLift(
+    List<PosePoint> landmarks,
+    List<PosePoint3D>? world,
+    ({
+      String name,
+      int shoulder,
+      int elbow,
+      int wrist,
+      int hip,
+      int knee,
+      int ankle,
+    })
+    spec,
+  ) {
+    final knee = landmarks[spec.knee];
+    if (!knee.x.isFinite || !knee.y.isFinite) return null;
+    if (knee.visibility < config.minVisibility) return null;
+    if (knee.x < config.edgeMargin || knee.x > 1 - config.edgeMargin) {
+      return null;
+    }
+    if (knee.y < config.edgeMargin || knee.y > 1 - config.edgeMargin) {
+      return null;
+    }
+    if (world != null && world.length >= 33) {
+      final arm = _distance3D(world[spec.shoulder], world[spec.wrist]);
+      if (arm > 1e-6) {
+        return (world[spec.wrist].y - world[spec.knee].y) / arm;
+      }
+    }
+    final shoulder = landmarks[spec.shoulder];
+    final wrist = landmarks[spec.wrist];
+    final armSpan = math.sqrt(
+      (shoulder.x - wrist.x) * (shoulder.x - wrist.x) +
+          (shoulder.y - wrist.y) * (shoulder.y - wrist.y),
+    );
+    if (!(armSpan > 1e-6)) return null;
+    return (wrist.y - knee.y) / armSpan;
   }
 
   /// Angle in degrees between the upper arm (shoulder to elbow) and the torso

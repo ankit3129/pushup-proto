@@ -741,6 +741,17 @@ class _SidePanel extends StatelessWidget {
                     : 'Keep above ${config.straightAngle.round()}° for a straight body',
                 color: kneeMode || upperOnly ? _warn : (bodyBad ? _bad : _good),
               ),
+              if (!kneeMode) ...[
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Divider(height: 1, color: _line),
+                ),
+                _KneeRow(
+                  visible: visible,
+                  lift: visible ? s.kneeLift : null,
+                  floorShare: config.kneeOnFloorRatio,
+                ),
+              ],
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 12),
                 child: Divider(height: 1, color: _line),
@@ -884,6 +895,64 @@ class _ModeButton extends StatelessWidget {
         side: const WidgetStatePropertyAll(BorderSide(color: _line)),
       ),
       child: Text(label),
+    );
+  }
+}
+
+class _KneeRow extends StatelessWidget {
+  const _KneeRow({
+    required this.visible,
+    required this.lift,
+    required this.floorShare,
+  });
+
+  final bool visible;
+
+  /// Knee height above the hand, as a share of the arm reach. Null when the
+  /// camera does not see a knee.
+  final double? lift;
+
+  /// At or below this share the knees count as on the floor.
+  final double floorShare;
+
+  @override
+  Widget build(BuildContext context) {
+    final IconData icon;
+    final Color color;
+    final String text;
+    final double? height = lift;
+    if (!visible) {
+      icon = Icons.remove_circle_outline;
+      color = Colors.white38;
+      text = 'Knees: waiting for body';
+    } else if (height == null) {
+      icon = Icons.help_outline_rounded;
+      color = _warn;
+      text = 'Knees: not in view. Move back so the app can check them.';
+    } else if (height <= floorShare) {
+      icon = Icons.cancel_rounded;
+      color = _bad;
+      text = 'Knees: on the floor. This rep will not count.';
+    } else {
+      icon = Icons.check_circle_rounded;
+      color = _good;
+      text = 'Knees: off the floor. Good.';
+    }
+    return Row(
+      children: [
+        Icon(icon, size: 18, color: color),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            text,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: Colors.white.withValues(alpha: 0.78),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -5,6 +5,8 @@ Shared note between coding agents. Read it before you start. Update it before yo
 ## Current state
 
 - Branch: main.
+- Last change: e4d0ed4. Both knees and both elbows are checked now, and the
+  flare limit is 65 degrees.
 - Last verified: flutter analyze (no issues), flutter test (36 passed), flutter build web --release (ok).
 - App served at http://127.0.0.1:8080/ (static server).
 - No real-camera test done yet for the two push-up modes.
@@ -39,6 +41,8 @@ arm had the same problem for the elbow flare.
 ## Next
 
 - User tests both modes with a real camera and reports wrong messages or counts.
+- Watch the new "Knees" row. If it says "not in view" while the knees are on
+  the floor, the camera needs to move back.
 - If good reps are rejected as flared, raise `maxElbowFlare` to 70.
 - If wide reps still count, lower it to 60.
 - Fix issues the user reports, one by one.

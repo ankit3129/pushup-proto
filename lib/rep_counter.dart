@@ -1,0 +1,939 @@
+import 'dart:math' as math;
+
+/// One body point from the pose model, in image space.
+///
+/// [x] and [y] are fractions of the frame width and height. [visibility] is
+/// how sure the model is that the point is really seen, from 0 to 1.
+class PosePoint {
+  const PosePoint({required this.x, required this.y, this.visibility = 0});
+
+  final double x;
+  final double y;
+  final double visibility;
+}
+
+/// One 3D body point from the pose model's world landmarks, in meters.
+///
+/// The axes follow the model: [x] and [y] are right and down, [z] is depth.
+/// 3D angles do not depend on the camera angle.
+class PosePoint3D {
+  const PosePoint3D({required this.x, required this.y, required this.z});
+
+  final double x;
+  final double y;
+  final double z;
+}
+
+/// Which push-up difference the person is doing.
+enum PushupMode {
+  /// Full push-up. The knees stay off the floor.
+  normal,
+
+  /// Knee push-up. The knees stay on the floor and the body-line check is off.
+  knees,
+}
+
+/// Where the person is in the push-up movement.
+enum CounterPhase {
+  /// No plank yet. The counter needs straight arms at the top first.
+  waiting,
+
+  /// Arms are straight. The person is at the top of the push-up.
+  up,
+
+  /// Elbows are bent past the depth line. The person is at the bottom.
+  down,
+}
+
+/// How the message should read to the person.
+enum CounterTone { neutral, info, good, warn, bad }
+
+/// The rules of the push-up counter. Change these to tune it for real people.
+class RepCounterConfig {
+  const RepCounterConfig({
+    this.upAngle = 155,
+    this.downAngle = 95,
+    this.straightAngle = 150,
+    this.minVisibility = 0.5,
+    this.armFrames = 3,
+    this.minRepMs = 250,
+    this.dropoutCancelMs = 700,
+    this.handMoveTolerance = 0.12,
+    this.handMoveFrames = 5,
+    this.edgeMargin = 0.0,
+    this.minCutoff = 1.2,
+    this.beta = 0.02,
+    this.dCutoff = 1.0,
+    this.topArmRatio = 0.92,
+    this.bottomArmRatio = 0.80,
+    this.maxElbowFlare = 70,
+    this.flareBendAngle = 125,
+    this.flareBendReach = 0.86,
+    this.kneeOnFloorRatio = 0.25,
+    this.kneeLiftedRatio = 0.55,
+  });
+
+  /// Elbow angle at the top. Arms must straighten past this angle.
+  final double upAngle;
+
+  /// Elbow angle at the bottom. Elbows must bend past this angle.
+  final double downAngle;
+
+  /// Shoulder-hip-ankle angle that counts as a straight body.
+  final double straightAngle;
+
+  /// Key points below this confidence count as not seen.
+  final double minVisibility;
+
+  /// Frames the plank must hold before the counter is ready.
+  final int armFrames;
+
+  /// A rep that finishes faster than this from bottom to top is rejected.
+  final double minRepMs;
+
+  /// Time out of view that cancels the rep in progress.
+  final double dropoutCancelMs;
+
+  /// How far the wrists may move during a rep, as a share of frame height.
+  final double handMoveTolerance;
+
+  /// Frames the wrists must stay past the move limit before the rep is marked
+  /// bad. One noisy frame does not spoil the rep.
+  final int handMoveFrames;
+
+  /// Points must be inside [edgeMargin, 1 - edgeMargin] on both axes.
+  final double edgeMargin;
+
+  /// One Euro filter: lower values smooth more.
+  final double minCutoff;
+
+  /// One Euro filter: higher values follow fast movement more closely.
+  final double beta;
+
+  /// One Euro filter: smoothing of the speed estimate.
+  final double dCutoff;
+
+  /// Upper-body mode: shoulder-to-hand reach at or above this share of the
+  /// top reach counts as arms straight.
+  final double topArmRatio;
+
+  /// Upper-body mode: shoulder-to-hand reach at or below this share of the
+  /// top reach counts as the bottom of the push-up.
+  final double bottomArmRatio;
+
+  /// Highest angle allowed between the upper arm and the torso while the
+  /// elbows are bent, in degrees. Tucked elbows sit near 45 degrees. Flared
+  /// elbows swing out to the side and reach 90 degrees.
+  final double maxElbowFlare;
+
+  /// Elbow angle at or below which the elbows count as bent and the flare
+  /// check runs.
+  final double flareBendAngle;
+
+  /// Upper-body mode: shoulder-to-hand reach at or below this share of the
+  /// top reach also counts as bent enough for the flare check.
+  final double flareBendReach;
+
+  /// Knee height above the hands, as a share of the shoulder-to-hand reach.
+  /// Knee push-ups sit near 0 and a normal plank near 1. At or below this
+  /// share the knees count as on the floor.
+  final double kneeOnFloorRatio;
+
+  /// In knee mode, at or above this share the knees count as lifted off the
+  /// floor, as in a normal push-up.
+  final double kneeLiftedRatio;
+}
+
+/// The counter's view of the latest frame.
+class CounterUpdate {
+  const CounterUpdate({
+    required this.reps,
+    required this.phase,
+    required this.visible,
+    required this.elbowAngle,
+    required this.bodyAngle,
+    required this.message,
+    required this.tone,
+    required this.formOk,
+    required this.justCounted,
+    required this.lostMs,
+    required this.upperBodyOnly,
+    this.elbowFlare,
+  });
+
+  static const initial = CounterUpdate(
+    reps: 0,
+    phase: CounterPhase.waiting,
+    visible: false,
+    elbowAngle: null,
+    bodyAngle: null,
+    message: 'Start the camera when you are ready.',
+    tone: CounterTone.neutral,
+    formOk: true,
+    justCounted: false,
+    lostMs: 0,
+    upperBodyOnly: false,
+  );
+
+  final int reps;
+  final CounterPhase phase;
+
+  /// True when the shoulders, arms and hands are seen with enough confidence.
+  final bool visible;
+
+  /// Smoothed elbow angle in degrees, or null when the body is not visible.
+  final double? elbowAngle;
+
+  /// Angle between the upper arm and the torso in degrees, or null when the
+  /// 3D body points are missing or the elbows are not bent.
+  final double? elbowFlare;
+
+  /// Smoothed shoulder-hip-ankle angle in degrees, or null when the legs are
+  /// not in view.
+  final double? bodyAngle;
+
+  final String message;
+  final CounterTone tone;
+
+  /// True when the rep in progress still has good form and still hands.
+  final bool formOk;
+
+  /// True for a short moment after a rep counts.
+  final bool justCounted;
+
+  /// How long the body has been out of view, in milliseconds.
+  final double lostMs;
+
+  /// True when the legs are not in view, so the counter uses the upper-body
+  /// rules: elbow angle, shoulder-to-hand reach and still hands.
+  final bool upperBodyOnly;
+}
+
+/// Smooths a noisy signal. It filters more when the signal is slow and less
+/// when it moves fast, so counts do not lag behind real reps.
+class OneEuroFilter {
+  OneEuroFilter({
+    required this.minCutoff,
+    required this.beta,
+    required this.dCutoff,
+  });
+
+  final double minCutoff;
+  final double beta;
+  final double dCutoff;
+  double? _value;
+  double _speed = 0;
+
+  void reset() {
+    _value = null;
+    _speed = 0;
+  }
+
+  double filter(double input, double dtSeconds) {
+    if (!input.isFinite) return _value ?? 0;
+    if (_value == null) {
+      _value = input;
+      return input;
+    }
+    final dt = dtSeconds.clamp(0.001, 0.25);
+    final speed = (input - _value!) / dt;
+    final speedAlpha = _alpha(dCutoff, dt);
+    _speed = speedAlpha * speed + (1 - speedAlpha) * _speed;
+    final cutoff = minCutoff + beta * _speed.abs();
+    final alpha = _alpha(cutoff, dt);
+    _value = alpha * input + (1 - alpha) * _value!;
+    return _value!;
+  }
+
+  double _alpha(double cutoff, double dt) {
+    final tau = 1 / (2 * math.pi * cutoff);
+    return 1 / (1 + tau / dt);
+  }
+}
+
+/// Angle at point [b], between lines b-a and b-c, in degrees.
+double angleDegrees(PosePoint a, PosePoint b, PosePoint c) {
+  final ax = a.x - b.x;
+  final ay = a.y - b.y;
+  final cx = c.x - b.x;
+  final cy = c.y - b.y;
+  final dot = ax * cx + ay * cy;
+  final magnitude = math.sqrt((ax * ax + ay * ay) * (cx * cx + cy * cy));
+  if (!(magnitude > 1e-9)) return 0;
+  final cosine = (dot / magnitude).clamp(-1.0, 1.0);
+  return math.acos(cosine) * 180 / math.pi;
+}
+
+class _SideReading {
+  const _SideReading({
+    required this.name,
+    required this.minConfidence,
+    required this.elbowAngle,
+    required this.bodyAngle,
+    required this.hasBody,
+    required this.wristX,
+    required this.wristY,
+    required this.armSpan,
+  });
+
+  final String name;
+  final double minConfidence;
+  final double elbowAngle;
+  final double? bodyAngle;
+  final bool hasBody;
+  final double wristX;
+  final double wristY;
+  final double armSpan;
+}
+
+/// Counts push-ups from pose landmarks. Give it one frame at a time with
+/// [update]. The logic is pure Dart, so tests replay landmark data without a
+/// camera.
+///
+/// When the legs are in view, the counter checks the elbow angle, the
+/// shoulder-hip-ankle line and still hands. When the legs are out of view, it
+/// switches to upper-body mode: the elbow angle, the shoulder-to-hand reach
+/// and still hands decide the rep.
+class PushupRepCounter {
+  PushupRepCounter([
+    this.config = const RepCounterConfig(),
+    PushupMode mode = PushupMode.normal,
+  ]) : _mode = mode,
+       _elbowFilter = OneEuroFilter(
+         minCutoff: config.minCutoff,
+         beta: config.beta,
+         dCutoff: config.dCutoff,
+       ),
+       _bodyFilter = OneEuroFilter(
+         minCutoff: config.minCutoff,
+         beta: config.beta,
+         dCutoff: config.dCutoff,
+       ),
+       _wristXFilter = OneEuroFilter(
+         minCutoff: config.minCutoff,
+         beta: config.beta,
+         dCutoff: config.dCutoff,
+       ),
+       _wristYFilter = OneEuroFilter(
+         minCutoff: config.minCutoff,
+         beta: config.beta,
+         dCutoff: config.dCutoff,
+       ),
+       _flareFilter = OneEuroFilter(
+         minCutoff: config.minCutoff,
+         beta: config.beta,
+         dCutoff: config.dCutoff,
+       );
+
+  final RepCounterConfig config;
+  final OneEuroFilter _elbowFilter;
+  final OneEuroFilter _bodyFilter;
+  final OneEuroFilter _wristXFilter;
+  final OneEuroFilter _wristYFilter;
+  final OneEuroFilter _flareFilter;
+  int _handMoveCount = 0;
+  bool _flareOk = true;
+  bool _kneeOk = true;
+  PushupMode _mode;
+
+  int _reps = 0;
+  CounterPhase _phase = CounterPhase.waiting;
+  int _armCount = 0;
+  bool _bottomReached = false;
+  bool _bodyOk = true;
+  bool _handsOk = true;
+  double _bottomAtMs = 0;
+  double? _anchorX;
+  double? _anchorY;
+  String? _activeSide;
+  double? _invalidSinceMs;
+  double? _lastValidAtSeconds;
+  double _justCountedAtMs = double.negativeInfinity;
+  String _message = 'Get into a plank. Arms straight, hands under shoulders.';
+  CounterTone _tone = CounterTone.info;
+  CounterUpdate _last = CounterUpdate.initial;
+  bool _repCancelled = false;
+  double _topArmSpan = 0;
+  bool? _lastFullBody;
+
+  CounterUpdate get snapshot => _last;
+
+  /// The current push-up mode.
+  PushupMode get mode => _mode;
+
+  /// Switches between normal and knee push-ups. Clears the count.
+  void setMode(PushupMode next) {
+    if (next == _mode) return;
+    _mode = next;
+    _reps = 0;
+    final message = next == PushupMode.normal
+        ? 'Normal push-ups. Keep your knees off the floor.'
+        : 'Knee push-ups. Keep your knees on the floor.';
+    resetProgress(message: message);
+    _last = CounterUpdate(
+      reps: 0,
+      phase: CounterPhase.waiting,
+      visible: false,
+      elbowAngle: null,
+      bodyAngle: null,
+      message: message,
+      tone: CounterTone.info,
+      formOk: true,
+      justCounted: false,
+      lostMs: 0,
+      upperBodyOnly: false,
+    );
+  }
+
+  /// Landmark numbers from MediaPipe Pose (33 points).
+  static const _left = (
+    name: 'left',
+    shoulder: 11,
+    elbow: 13,
+    wrist: 15,
+    hip: 23,
+    knee: 25,
+    ankle: 27,
+  );
+  static const _right = (
+    name: 'right',
+    shoulder: 12,
+    elbow: 14,
+    wrist: 16,
+    hip: 24,
+    knee: 26,
+    ankle: 28,
+  );
+
+  /// Clears the rep count and the rep in progress.
+  void reset() {
+    _reps = 0;
+    resetProgress(message: 'Counter reset. Get into a plank.');
+    _last = CounterUpdate(
+      reps: 0,
+      phase: CounterPhase.waiting,
+      visible: false,
+      elbowAngle: null,
+      bodyAngle: null,
+      message: 'Counter reset. Get into a plank.',
+      tone: CounterTone.info,
+      formOk: true,
+      justCounted: false,
+      lostMs: 0,
+      upperBodyOnly: false,
+    );
+  }
+
+  /// Drops the rep in progress but keeps the count.
+  void resetProgress({String? message}) {
+    _phase = CounterPhase.waiting;
+    _armCount = 0;
+    _bottomReached = false;
+    _bodyOk = true;
+    _handsOk = true;
+    _flareOk = true;
+    _kneeOk = true;
+    _bottomAtMs = 0;
+    _anchorX = null;
+    _anchorY = null;
+    _activeSide = null;
+    _invalidSinceMs = null;
+    _lastValidAtSeconds = null;
+    _justCountedAtMs = double.negativeInfinity;
+    _repCancelled = false;
+    _topArmSpan = 0;
+    _lastFullBody = null;
+    _handMoveCount = 0;
+    _elbowFilter.reset();
+    _bodyFilter.reset();
+    _wristXFilter.reset();
+    _wristYFilter.reset();
+    _flareFilter.reset();
+    if (message != null) {
+      _message = message;
+      _tone = CounterTone.info;
+    }
+  }
+
+  /// Adds one frame. Pass the 33 landmarks of the person, or null when the
+  /// model sees no person. [aspectRatio] is frame width divided by height,
+  /// so angles are not stretched on wide frames.
+  CounterUpdate update(
+    List<PosePoint>? landmarks, {
+    required double timestampMs,
+    double aspectRatio = 1.0,
+    List<PosePoint3D>? worldLandmarks,
+  }) {
+    if (landmarks == null || landmarks.length < 33) {
+      return _invalid(
+        timestampMs,
+        'No person in view. Get into a plank with your shoulders and arms in the frame.',
+      );
+    }
+    final aspect = (aspectRatio.isFinite && aspectRatio > 0.1)
+        ? aspectRatio
+        : 1.0;
+    final left = _readSide(landmarks, _left, aspect);
+    final right = _readSide(landmarks, _right, aspect);
+
+    // Prefer a side with the legs in view. Otherwise keep the side we already
+    // use, so the chosen arm does not jump between frames.
+    _SideReading? chosen;
+    if (left != null && right != null) {
+      if (left.hasBody != right.hasBody) {
+        chosen = left.hasBody ? left : right;
+      } else if (_activeSide == 'left') {
+        chosen = left;
+      } else if (_activeSide == 'right') {
+        chosen = right;
+      } else {
+        chosen = left.minConfidence >= right.minConfidence ? left : right;
+      }
+    } else {
+      chosen = left ?? right;
+    }
+    if (chosen == null) {
+      return _invalid(
+        timestampMs,
+        'Show your shoulders, arms and hands in the frame. Move back or add light.',
+      );
+    }
+
+    _activeSide = chosen.name;
+    _invalidSinceMs = null;
+    _repCancelled = false;
+
+    final nowSeconds = timestampMs / 1000.0;
+    final dt = _lastValidAtSeconds == null
+        ? 1 / 30
+        : (nowSeconds - _lastValidAtSeconds!).clamp(0.001, 0.25);
+    _lastValidAtSeconds = nowSeconds;
+
+    final fullBody = chosen.hasBody;
+    final checkBodyLine = fullBody && _mode == PushupMode.normal;
+    if (fullBody && _lastFullBody != true) _bodyFilter.reset();
+    _lastFullBody = fullBody;
+
+    final elbow = _elbowFilter.filter(chosen.elbowAngle, dt);
+    final double? body = fullBody
+        ? _bodyFilter.filter(chosen.bodyAngle!, dt)
+        : null;
+    // Smooth the wrist point. Pose noise grows when the elbow bends and can
+    // look like a moving hand for one or two frames.
+    final wristX = _wristXFilter.filter(chosen.wristX, dt);
+    final wristY = _wristYFilter.filter(chosen.wristY, dt);
+    final drift = _wristDrift(wristX, wristY);
+    final armSpan = chosen.armSpan;
+
+    // In upper-body mode, the shoulder-to-hand reach tells how far the chest
+    // has dropped, even when the camera looks from the front and the elbow
+    // angle is foreshortened.
+    final bool isTop;
+    final bool isBottom;
+    if (fullBody || _topArmSpan <= 0) {
+      isTop = elbow >= config.upAngle;
+      isBottom = elbow <= config.downAngle;
+    } else {
+      final reach = armSpan / _topArmSpan;
+      isTop = elbow >= config.upAngle && reach >= config.topArmRatio;
+      isBottom = elbow <= config.downAngle || reach <= config.bottomArmRatio;
+    }
+
+    // Knee check: how high the knees sit above the hands, as a share of the
+    // shoulder-to-hand reach. Near 0 = knees on the floor (knee push-up).
+    // Near 1 = knees lifted (normal plank). The 3D body points do not depend
+    // on the camera angle. Without them, use the image points.
+    double? kneeRatio;
+    final spec = chosen.name == 'left' ? _left : _right;
+    if (landmarks[spec.knee].visibility >= config.minVisibility) {
+      if (worldLandmarks != null && worldLandmarks.length >= 33) {
+        final arm = _distance3D(
+          worldLandmarks[spec.shoulder],
+          worldLandmarks[spec.wrist],
+        );
+        final lift = worldLandmarks[spec.wrist].y - worldLandmarks[spec.knee].y;
+        if (arm > 1e-6) kneeRatio = lift / arm;
+      } else if (armSpan > 1e-6) {
+        final lift = wristY - landmarks[spec.knee].y;
+        kneeRatio = lift / armSpan;
+      }
+    }
+    final kneesOnFloor =
+        _mode == PushupMode.normal &&
+        kneeRatio != null &&
+        kneeRatio <= config.kneeOnFloorRatio;
+    final kneesLifted =
+        _mode == PushupMode.knees &&
+        kneeRatio != null &&
+        kneeRatio >= config.kneeLiftedRatio;
+    final kneeWrong = isTop && (kneesOnFloor || kneesLifted);
+    if (kneeWrong && _phase != CounterPhase.waiting) _kneeOk = false;
+    const kneeMessage =
+        'Your knees are on the floor. That is a knee push-up, not a normal push-up. Switch to Knee push-ups, or lift your knees.';
+    const liftedMessage =
+        'Your knees are off the floor. That is a normal push-up, not a knee push-up. Switch to Normal push-ups, or put your knees down.';
+
+    // Elbow flare: the angle between the upper arm and the torso in 3D. The
+    // check runs only while the elbows are bent. At the top of the plank the
+    // arm is straight down, so the angle is near 90 degrees for everyone.
+    double? flare;
+    final bentForFlare =
+        elbow <= config.flareBendAngle ||
+        (_topArmSpan > 0 && armSpan / _topArmSpan <= config.flareBendReach);
+    if (worldLandmarks != null && worldLandmarks.length >= 33) {
+      final rawFlare = _flareAngle(
+        worldLandmarks[spec.shoulder],
+        worldLandmarks[spec.elbow],
+        worldLandmarks[spec.hip],
+      );
+      if (rawFlare != null && bentForFlare) {
+        flare = _flareFilter.filter(rawFlare, dt);
+        if (_phase != CounterPhase.waiting && flare > config.maxElbowFlare) {
+          _flareOk = false;
+        }
+      }
+    }
+
+    if (_phase == CounterPhase.waiting) {
+      if (checkBodyLine && body! < config.straightAngle) {
+        _armCount = 0;
+        _say('Straighten your hips and back.', CounterTone.warn);
+      } else if (isTop && kneesOnFloor) {
+        _armCount = 0;
+        _say(kneeMessage, CounterTone.warn);
+      } else if (isTop && kneesLifted) {
+        _armCount = 0;
+        _say(liftedMessage, CounterTone.warn);
+      } else if (isTop) {
+        _armCount++;
+        if (_armCount >= config.armFrames) {
+          _armAtTop(wristX, wristY, armSpan);
+          _say('Plank is good. Lower your chest.', CounterTone.info);
+        }
+      } else {
+        _armCount = 0;
+        _say(
+          'Get into a plank. Arms straight, hands under shoulders.',
+          CounterTone.info,
+        );
+      }
+    } else if (_phase == CounterPhase.up) {
+      if (isTop) {
+        if (checkBodyLine && body! < config.straightAngle) {
+          _armCount = 0;
+          _bodyOk = false;
+          _say('Straighten your hips and back.', CounterTone.warn);
+        } else if (kneeWrong) {
+          _armCount = 0;
+          _say(kneesOnFloor ? kneeMessage : liftedMessage, CounterTone.warn);
+        } else if (_handsDrifted(drift)) {
+          _armCount = 0;
+          _handsOk = false;
+          _say('Keep your hands still.', CounterTone.warn);
+        } else {
+          _armCount++;
+          if (_armCount >= config.armFrames) {
+            // Keep the top reach from the start of the rep. Measuring it
+            // again here would follow the arm down and hide the descent.
+            _armAtTop(wristX, wristY, armSpan, calibrate: false);
+            _say('Plank is good. Lower your chest.', CounterTone.info);
+          }
+        }
+      } else {
+        _armCount = 0;
+        if (checkBodyLine && body! < config.straightAngle) _bodyOk = false;
+        if (_handsDrifted(drift)) _handsOk = false;
+        if (!isBottom) {
+          if (_formOk) {
+            _say('Go lower. Bend your elbows more.', CounterTone.info);
+          } else {
+            _say('${_reasonText()} This rep will not count.', CounterTone.bad);
+          }
+        } else {
+          _phase = CounterPhase.down;
+          _bottomReached = true;
+          _bottomAtMs = timestampMs;
+          if (_formOk) {
+            _say('Good depth. Push up.', CounterTone.good);
+          } else {
+            _say('${_reasonText()} This rep will not count.', CounterTone.bad);
+          }
+        }
+      }
+    } else {
+      // Down: wait for the arms to straighten again.
+      if (checkBodyLine && body! < config.straightAngle) _bodyOk = false;
+      if (_handsDrifted(drift)) _handsOk = false;
+      if (isTop) {
+        final tookMs = timestampMs - _bottomAtMs;
+        if (_bottomReached && _formOk && tookMs >= config.minRepMs) {
+          _reps++;
+          _justCountedAtMs = timestampMs;
+          _say('Rep counted!', CounterTone.good);
+        } else if (!_formOk) {
+          _say('${_reasonText()} Rep not counted.', CounterTone.bad);
+        } else if (tookMs < config.minRepMs) {
+          _say('Too fast. Rep not counted.', CounterTone.warn);
+        } else {
+          _say('Rep not counted. Go lower next time.', CounterTone.warn);
+        }
+        _phase = CounterPhase.up;
+        _armCount = 0;
+        _bodyOk = true;
+        _handsOk = true;
+        _bottomReached = false;
+        _bottomAtMs = 0;
+        _handMoveCount = 0;
+        _flareOk = true;
+        _kneeOk = true;
+        _anchorX = wristX;
+        _anchorY = wristY;
+        _topArmSpan = armSpan;
+      } else if (!isBottom) {
+        if (_formOk) {
+          _say('Push all the way up. Straighten your arms.', CounterTone.info);
+        } else {
+          _say('${_reasonText()} This rep will not count.', CounterTone.bad);
+        }
+      } else {
+        if (_formOk) {
+          _say('Good depth. Push up.', CounterTone.good);
+        } else {
+          _say('${_reasonText()} This rep will not count.', CounterTone.bad);
+        }
+      }
+    }
+
+    final sinceCount = timestampMs - _justCountedAtMs;
+    final justCounted = sinceCount >= 0 && sinceCount < 700;
+    _last = CounterUpdate(
+      reps: _reps,
+      phase: _phase,
+      visible: true,
+      elbowAngle: elbow,
+      bodyAngle: body,
+      message: justCounted ? 'Rep counted!' : _message,
+      tone: justCounted ? CounterTone.good : _tone,
+      formOk: _formOk,
+      justCounted: justCounted,
+      lostMs: 0,
+      upperBodyOnly: !fullBody,
+      elbowFlare: flare,
+    );
+    return _last;
+  }
+
+  bool get _formOk => _bodyOk && _handsOk && _flareOk && _kneeOk;
+
+  double _distance3D(PosePoint3D a, PosePoint3D b) {
+    final dx = a.x - b.x;
+    final dy = a.y - b.y;
+    final dz = a.z - b.z;
+    return math.sqrt(dx * dx + dy * dy + dz * dz);
+  }
+
+  /// Angle in degrees between the upper arm (shoulder to elbow) and the torso
+  /// axis (hip to shoulder). Null when the points overlap.
+  double? _flareAngle(
+    PosePoint3D shoulder,
+    PosePoint3D elbow,
+    PosePoint3D hip,
+  ) {
+    final ax = hip.x - shoulder.x;
+    final ay = hip.y - shoulder.y;
+    final az = hip.z - shoulder.z;
+    final bx = elbow.x - shoulder.x;
+    final by = elbow.y - shoulder.y;
+    final bz = elbow.z - shoulder.z;
+    final magnitude = math.sqrt(
+      (ax * ax + ay * ay + az * az) * (bx * bx + by * by + bz * bz),
+    );
+    if (!(magnitude > 1e-9)) return null;
+    final cosine = ((ax * bx + ay * by + az * bz) / magnitude).clamp(-1.0, 1.0);
+    return math.acos(cosine) * 180 / math.pi;
+  }
+
+  void _armAtTop(
+    double wristX,
+    double wristY,
+    double armSpan, {
+    bool calibrate = true,
+  }) {
+    _phase = CounterPhase.up;
+    _armCount = 0;
+    _bottomReached = false;
+    _bottomAtMs = 0;
+    _bodyOk = true;
+    _handsOk = true;
+    _flareOk = true;
+    _kneeOk = true;
+    _handMoveCount = 0;
+    _anchorX = wristX;
+    _anchorY = wristY;
+    if (calibrate) _topArmSpan = armSpan;
+  }
+
+  /// True when the wrists stay past the move limit for several frames.
+  bool _handsDrifted(double drift) {
+    if (drift > config.handMoveTolerance) {
+      _handMoveCount++;
+      return _handMoveCount >= config.handMoveFrames;
+    }
+    _handMoveCount = 0;
+    return false;
+  }
+
+  void _say(String message, CounterTone tone) {
+    _message = message;
+    _tone = tone;
+  }
+
+  String _reasonText() {
+    final parts = <String>[
+      if (!_bodyOk) 'Keep your body straight.',
+      if (!_handsOk) 'Keep your hands still.',
+      if (!_flareOk) 'Keep your elbows closer to your body.',
+      if (!_kneeOk)
+        _mode == PushupMode.normal
+            ? 'Your knees are on the floor. That is not a normal push-up.'
+            : 'Your knees are off the floor. That is not a knee push-up.',
+    ];
+    return parts.isEmpty ? '' : parts.join(' ');
+  }
+
+  double _wristDrift(double wristX, double wristY) {
+    final ax = _anchorX;
+    final ay = _anchorY;
+    if (ax == null || ay == null) return 0;
+    return math.sqrt(
+      (wristX - ax) * (wristX - ax) + (wristY - ay) * (wristY - ay),
+    );
+  }
+
+  CounterUpdate _invalid(double timestampMs, String message) {
+    _invalidSinceMs ??= timestampMs;
+    final lostMs = timestampMs - _invalidSinceMs!;
+    final wasInProgress = _phase != CounterPhase.waiting;
+    final cancelNow = lostMs >= config.dropoutCancelMs && wasInProgress;
+    if (cancelNow) {
+      _phase = CounterPhase.waiting;
+      _armCount = 0;
+      _bottomReached = false;
+      _bodyOk = true;
+      _handsOk = true;
+      _flareOk = true;
+      _kneeOk = true;
+      _bottomAtMs = 0;
+      _anchorX = null;
+      _anchorY = null;
+      _activeSide = null;
+      _lastValidAtSeconds = null;
+      _repCancelled = true;
+      _topArmSpan = 0;
+      _lastFullBody = null;
+      _handMoveCount = 0;
+      _elbowFilter.reset();
+      _bodyFilter.reset();
+      _wristXFilter.reset();
+      _wristYFilter.reset();
+      _flareFilter.reset();
+    } else if (lostMs >= config.dropoutCancelMs) {
+      _armCount = 0;
+    }
+
+    final String text;
+    if (_repCancelled) {
+      text = 'Rep cancelled. Keep your shoulders, arms and hands in the frame.';
+    } else if (wasInProgress) {
+      text = 'Stay in view! $message';
+    } else {
+      text = message;
+    }
+
+    _last = CounterUpdate(
+      reps: _reps,
+      phase: _phase,
+      visible: false,
+      elbowAngle: null,
+      bodyAngle: null,
+      message: text,
+      tone: CounterTone.warn,
+      formOk: _formOk,
+      justCounted: false,
+      lostMs: lostMs,
+      upperBodyOnly: false,
+    );
+    return _last;
+  }
+
+  _SideReading? _readSide(
+    List<PosePoint> landmarks,
+    ({
+      String name,
+      int shoulder,
+      int elbow,
+      int wrist,
+      int hip,
+      int knee,
+      int ankle,
+    })
+    spec,
+    double aspect,
+  ) {
+    bool inFrame(PosePoint point) {
+      return point.x.isFinite &&
+          point.y.isFinite &&
+          point.x >= config.edgeMargin &&
+          point.x <= 1 - config.edgeMargin &&
+          point.y >= config.edgeMargin &&
+          point.y <= 1 - config.edgeMargin;
+    }
+
+    var coreVisibility = 1.0;
+    for (final index in [spec.shoulder, spec.elbow, spec.wrist]) {
+      final point = landmarks[index];
+      if (!inFrame(point)) return null;
+      if (point.visibility < coreVisibility) coreVisibility = point.visibility;
+    }
+    if (coreVisibility < config.minVisibility) return null;
+
+    PosePoint scaled(int index) {
+      final p = landmarks[index];
+      return PosePoint(x: p.x * aspect, y: p.y, visibility: p.visibility);
+    }
+
+    final shoulder = scaled(spec.shoulder);
+    final elbow = scaled(spec.elbow);
+    final wrist = scaled(spec.wrist);
+
+    var hasBody = true;
+    for (final index in [spec.hip, spec.ankle]) {
+      final point = landmarks[index];
+      if (!inFrame(point) || point.visibility < config.minVisibility) {
+        hasBody = false;
+        break;
+      }
+    }
+    double? bodyAngle;
+    if (hasBody) {
+      final hip = scaled(spec.hip);
+      final ankle = scaled(spec.ankle);
+      bodyAngle = angleDegrees(shoulder, hip, ankle);
+    }
+
+    final armSpan = math.sqrt(
+      (shoulder.x - wrist.x) * (shoulder.x - wrist.x) +
+          (shoulder.y - wrist.y) * (shoulder.y - wrist.y),
+    );
+    return _SideReading(
+      name: spec.name,
+      minConfidence: coreVisibility,
+      elbowAngle: angleDegrees(shoulder, elbow, wrist),
+      bodyAngle: bodyAngle,
+      hasBody: hasBody,
+      wristX: wrist.x,
+      wristY: wrist.y,
+      armSpan: armSpan,
+    );
+  }
+}

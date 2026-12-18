@@ -7,6 +7,9 @@ Shared note between coding agents. Read it before you start. Update it before yo
 - Branch: main.
 - Last change: this round fixes the real-camera problems: knees often out of
   view or low confidence, hands check too strict, elbows check too strict.
+- Latest tuning: knee-on-floor threshold lowered from 0.25 to 0.10 because
+  normal push-ups were flagged as knees on the floor. Awaiting the user's
+  reported Knees percent to tune further.
 - Last verified: flutter analyze (no issues), flutter test (39 passed),
   flutter build web --release (ok).
 - App served at http://127.0.0.1:8080/ (static server).

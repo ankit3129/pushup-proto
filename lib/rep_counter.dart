@@ -72,7 +72,7 @@ class RepCounterConfig {
     this.flareFrames = 4,
     this.minKneeVisibility = 0.15,
     this.kneeFrames = 3,
-    this.kneeOnFloorRatio = 0.25,
+    this.kneeOnFloorRatio = 0.1,
     this.kneeLiftedRatio = 0.55,
   });
 

@@ -5,6 +5,8 @@ Shared note between coding agents. Read it before you start. Update it before yo
 ## Current state
 
 - Branch: main.
+- Long-term goal: a mobile competitive app with Elo matchmaking and
+  1-minute push-up matches. See OWNER_GOAL.md.
 - Last commit: 775418b. Normal mode checks the knees at the top and ignores
   hidden knees during the descent.
 - Last change: Normal mode checks the knees at the top, before the rep

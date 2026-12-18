@@ -5,6 +5,8 @@ Shared note between coding agents. Read it before you start. Update it before yo
 ## Current state
 
 - Branch: main.
+- Last commit: 39a20c2. Normal mode checks the knees at the top and ignores
+  hidden knees during the descent.
 - Last change: Normal mode checks the knees at the top, before the rep
   starts, and ignores the knees if the upper body hides them while going down.
   A hidden knee mid-rep no longer blocks the rep.
@@ -26,6 +28,8 @@ Shared note between coding agents. Read it before you start. Update it before yo
 - Two modes: Normal push-ups and Knee push-ups.
 - Both knees and both elbows are read.
 - Knee check, hand check, and elbow check loosened for real-camera noise.
+- Knees are checked at the top. If the upper body hides them while going down,
+  the rep still counts.
 
 ## Done in the last change
 

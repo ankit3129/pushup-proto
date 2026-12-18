@@ -359,6 +359,7 @@ class PushupRepCounter {
   bool _flareOk = true;
   bool _kneeOk = true;
   bool _kneesMissing = false;
+  bool _kneesGoodAtTop = false;
   PushupMode _mode;
 
   int _reps = 0;
@@ -472,6 +473,7 @@ class PushupRepCounter {
     _flareBadCount = 0;
     _kneeBadCount = 0;
     _kneesMissing = false;
+    _kneesGoodAtTop = false;
     _elbowFilter.reset();
     _bodyFilter.reset();
     _wristXFilter.reset();
@@ -593,12 +595,18 @@ class PushupRepCounter {
         _mode == PushupMode.knees &&
         kneeRatio != null &&
         kneeRatio >= config.kneeLiftedRatio;
-    // Normal mode needs the knees in view, so it can check them. Knee mode
-    // still counts when the knees are out of view.
-    final kneeBad = kneesOnFloor || kneesLifted || kneesNotSeen;
+    // Normal mode needs the knees in view and off the floor at the top, before
+    // the rep starts. Once the top check passed, the upper body can hide the
+    // knees while lowering, so a hidden knee mid-rep must not spoil the rep.
+    // Knee mode still counts when the knees are out of view.
+    final kneePostureBad = kneesOnFloor || kneesLifted;
+    final kneeMissingBad = kneesNotSeen && !_kneesGoodAtTop;
+    final kneeBad = kneePostureBad || kneeMissingBad;
     _kneeBadCount = kneeBad ? _kneeBadCount + 1 : 0;
     final kneeWrong = _kneeBadCount >= config.kneeFrames;
-    if (kneeWrong && _phase != CounterPhase.waiting) _kneeOk = false;
+    if (kneeWrong && kneePostureBad && _phase != CounterPhase.waiting) {
+      _kneeOk = false;
+    }
 
     // Elbow flare: the angle between the upper arm and the torso in 3D. The
     // check runs only while the elbows are bent. At the top of the plank the
@@ -733,6 +741,7 @@ class PushupRepCounter {
         _handMoveCount = 0;
         _flareOk = true;
         _kneeOk = true;
+        _kneesGoodAtTop = false;
         _flareBadCount = 0;
         _kneeBadCount = 0;
         _anchorX = wristX;
@@ -882,6 +891,7 @@ class PushupRepCounter {
     _handsOk = true;
     _flareOk = true;
     _kneeOk = true;
+    _kneesGoodAtTop = true;
     _handMoveCount = 0;
     _flareBadCount = 0;
     _kneeBadCount = 0;
@@ -964,6 +974,7 @@ class PushupRepCounter {
       _flareBadCount = 0;
       _kneeBadCount = 0;
       _kneesMissing = false;
+      _kneesGoodAtTop = false;
       _elbowFilter.reset();
       _bodyFilter.reset();
       _wristXFilter.reset();

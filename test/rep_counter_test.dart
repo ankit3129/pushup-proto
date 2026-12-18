@@ -723,6 +723,31 @@ void main() {
     expect(sim.updates.any((u) => u.message.contains('knees are in view')), isTrue);
   });
 
+  test('normal mode counts when the knees hide during the descent', () {
+    final sim = Sim(flareDeg: 45, kneeRatio: 0.95);
+    var hideKnees = false;
+    sim.patch = (points) {
+      if (!hideKnees) return points;
+      final out = [...points];
+      out[25] = const PosePoint(x: 0.5, y: 0.5, visibility: 0.0);
+      out[26] = const PosePoint(x: 0.5, y: 0.5, visibility: 0.0);
+      return out;
+    };
+    // Knees are visible and off the floor at the top of the plank.
+    sim.hold(sim._pose(elbowDeg: 170), 10);
+    // Going down, the upper body hides the knees from the camera.
+    hideKnees = true;
+    sim.ramp(from: 170, to: 80, frames: 12);
+    sim.hold(sim._pose(elbowDeg: 80), 8);
+    sim.ramp(from: 80, to: 170, frames: 12);
+    final result = sim.hold(sim._pose(elbowDeg: 170), 8);
+    expect(result.reps, 1);
+    expect(
+      sim.updates.any((u) => u.message.contains('knees are in view')),
+      isFalse,
+    );
+  });
+
   test('a low confidence knee still counts as seen', () {
     final sim = Sim(flareDeg: 45, kneeRatio: 0.05);
     sim.patch = (points) {

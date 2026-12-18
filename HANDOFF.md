@@ -5,12 +5,13 @@ Shared note between coding agents. Read it before you start. Update it before yo
 ## Current state
 
 - Branch: main.
-- Last change: this round fixes the real-camera problems: knees often out of
-  view or low confidence, hands check too strict, elbows check too strict.
+- Last change: Normal mode checks the knees at the top, before the rep
+  starts, and ignores the knees if the upper body hides them while going down.
+  A hidden knee mid-rep no longer blocks the rep.
 - Latest tuning: knee-on-floor threshold lowered from 0.25 to 0.10 because
   normal push-ups were flagged as knees on the floor. Awaiting the user's
   reported Knees percent to tune further.
-- Last verified: flutter analyze (no issues), flutter test (39 passed),
+- Last verified: flutter analyze (no issues), flutter test (40 passed),
   flutter build web --release (ok).
 - App served at http://127.0.0.1:8080/ (static server).
 - No real-camera test done yet for the two push-up modes.
@@ -28,7 +29,24 @@ Shared note between coding agents. Read it before you start. Update it before yo
 
 ## Done in the last change
 
-The last round was too strict on a real camera. These changes loosen it:
+On a real camera the upper body hides the knees while going down. The counter
+saw the knees at the top, then lost them mid-rep, warned "move back", and did
+not count the rep.
+
+- The knee check now latches when the plank top passes with the knees in view
+  and off the floor (`_kneesGoodAtTop` in `lib/rep_counter.dart`).
+- Once latched, knees that disappear mid-rep are ignored, so the rep counts.
+- The latch clears after each rep, on reset, on mode switch, and on a long loss
+  of view. The top check still needs the knees in view.
+- Seen knee mistakes (knees on the floor in Normal mode, lifted knees in Knee
+  mode) still block the rep at any time.
+- The "How it counts" text now says the knees are checked at the top and may
+  hide while lowering.
+- New test: knees hide during the descent, rep still counts.
+
+## Done in the change before that
+
+The earlier round was too strict on a real camera. These changes loosen it:
 
 - Knee reading now uses both the 3D points and the image points and takes the
   smaller lift value. A knee on the floor reads low from either source.
@@ -66,8 +84,9 @@ The last round was too strict on a real camera. These changes loosen it:
 ## Open issues
 
 - Normal mode no longer falls back to upper-body mode. If the whole body is not
-  in view, Normal mode asks the user to move back so the knees are visible.
-  Upper-body mode is still on in Knee push-ups when the legs are out of view.
+  in view at the top, Normal mode asks the user to move back so the knees are
+  visible. Upper-body mode is still on in Knee push-ups when the legs are out
+  of view. If the knees hide only after the descent starts, the rep counts.
 - The elbow flare check needs the 3D body points from the model. There is no
   image fallback for it.
 - Live camera behavior not verified by an agent; no camera is available here.

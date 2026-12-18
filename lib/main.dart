@@ -301,7 +301,19 @@ class _Stage extends StatelessWidget {
           if (running) ...[
             ColoredBox(
               color: Colors.black,
-              child: CameraPreviewView(controller: controller),
+              child: Stack(
+                children: [
+                  CameraPreviewView(controller: controller),
+                  Positioned(
+                    top: 12,
+                    left: 12,
+                    child: _LiveHud(
+                      snapshot: controller.snapshot,
+                      mode: controller.counter.mode,
+                    ),
+                  ),
+                ],
+              ),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
@@ -552,6 +564,69 @@ class _Tip extends StatelessWidget {
   }
 }
 
+class _LiveHud extends StatelessWidget {
+  const _LiveHud({required this.snapshot, required this.mode});
+
+  final CounterUpdate snapshot;
+  final PushupMode mode;
+
+  @override
+  Widget build(BuildContext context) {
+    final visible = snapshot.visible;
+    final color = visible ? _toneColor(snapshot.tone) : Colors.white54;
+    return IgnorePointer(
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 10, 16, 10),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.58),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '${snapshot.reps}',
+              style: TextStyle(
+                fontSize: 42,
+                height: 0.95,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -1.5,
+                color: visible ? _accent : Colors.white,
+              ),
+            ),
+            const SizedBox(width: 11),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'REPS',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.5,
+                    color: Colors.white.withValues(alpha: 0.55),
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  _phaseLabel(snapshot, true, mode),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: color,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _MessageBanner extends StatelessWidget {
   const _MessageBanner({required this.snapshot});
 
@@ -688,7 +763,7 @@ class _SidePanel extends StatelessWidget {
                     child: Padding(
                       padding: const EdgeInsets.only(bottom: 12),
                       child: Text(
-                        _phaseLabel(s, running),
+                        _phaseLabel(s, running, mode),
                         style: TextStyle(
                           fontSize: 13,
                           height: 1.3,
@@ -828,30 +903,31 @@ class _SidePanel extends StatelessWidget {
     );
   }
 
-  String _phaseLabel(CounterUpdate s, bool running) {
-    if (!running) return 'Camera off';
-    if (!s.visible) return 'Body not in view';
-    final kneeMode = controller.counter.mode == PushupMode.knees;
-    if (kneeMode) {
-      return switch (s.phase) {
-        CounterPhase.waiting => 'Knee · get in plank',
-        CounterPhase.up => 'Knee · ready',
-        CounterPhase.down => 'Knee · push up',
-      };
-    }
-    if (s.upperBodyOnly) {
-      return switch (s.phase) {
-        CounterPhase.waiting => 'Upper-body · get in plank',
-        CounterPhase.up => 'Upper-body · ready',
-        CounterPhase.down => 'Upper-body · push up',
-      };
-    }
+}
+
+String _phaseLabel(CounterUpdate s, bool running, PushupMode mode) {
+  if (!running) return 'Camera off';
+  if (!s.visible) return 'Body not in view';
+  final kneeMode = mode == PushupMode.knees;
+  if (kneeMode) {
     return switch (s.phase) {
-      CounterPhase.waiting => 'Waiting for plank',
-      CounterPhase.up => 'Up · ready',
-      CounterPhase.down => 'Down · push up',
+      CounterPhase.waiting => 'Knee · get in plank',
+      CounterPhase.up => 'Knee · ready',
+      CounterPhase.down => 'Knee · push up',
     };
   }
+  if (s.upperBodyOnly) {
+    return switch (s.phase) {
+      CounterPhase.waiting => 'Upper-body · get in plank',
+      CounterPhase.up => 'Upper-body · ready',
+      CounterPhase.down => 'Upper-body · push up',
+    };
+  }
+  return switch (s.phase) {
+    CounterPhase.waiting => 'Waiting for plank',
+    CounterPhase.up => 'Up · ready',
+    CounterPhase.down => 'Down · push up',
+  };
 }
 
 class _ModeButton extends StatelessWidget {

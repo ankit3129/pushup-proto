@@ -7,14 +7,10 @@ Shared note between coding agents. Read it before you start. Update it before yo
 - Branch: main.
 - Long-term goal: a mobile competitive app with Elo matchmaking and
   1-minute push-up matches. See OWNER_GOAL.md.
-- Last commit: 775418b. Normal mode checks the knees at the top and ignores
-  hidden knees during the descent.
-- Last change: Normal mode checks the knees at the top, before the rep
-  starts, and ignores the knees if the upper body hides them while going down.
-  A hidden knee mid-rep no longer blocks the rep.
-- Latest tuning: knee-on-floor threshold lowered from 0.25 to 0.10 because
-  normal push-ups were flagged as knees on the floor. Awaiting the user's
-  reported Knees percent to tune further.
+- Last change: packaged the web prototype as an installable app with its own
+  icon, app manifest, mobile camera HUD, and GitHub Pages notes in README.
+- Latest counter tuning: knee-on-floor threshold 0.10. Normal mode checks the
+  knees at the top and ignores hidden knees during the descent.
 - Last verified: flutter analyze (no issues), flutter test (40 passed),
   flutter build web --release (ok).
 - App served at http://127.0.0.1:8080/ (static server).
@@ -34,6 +30,23 @@ Shared note between coding agents. Read it before you start. Update it before yo
   the rep still counts.
 
 ## Done in the last change
+
+Made the web prototype feel and install like an app, with no new features
+beyond the camera and counter.
+
+- New app icon and favicon (dark tile with a lime dumbbell) for all PWA sizes.
+- Updated `web/manifest.json`: app name, dark theme colors, standalone display,
+  any orientation, fitness category.
+- Updated `web/index.html`: app meta tags, full-screen mobile web app settings,
+  dark page background, no tap highlight.
+- Added a live rep HUD on top of the camera video so the count and phase are
+  always visible on a phone without scrolling.
+- Added `web/.nojekyll` for GitHub Pages.
+- Rewrote `README.md`: what it does, run, build, deploy on GitHub Pages with
+  the right `--base-href`, test, privacy, and the mobile Elo plan.
+- Bumped pubspec version to 0.1.0+1.
+
+## Done in the change before that
 
 On a real camera the upper body hides the knees while going down. The counter
 saw the knees at the top, then lost them mid-rep, warned "move back", and did
@@ -76,6 +89,8 @@ The earlier round was too strict on a real camera. These changes loosen it:
 
 ## Next
 
+- User tests the app on a phone browser and installs it to the home screen.
+- Other AI posts the built app to GitHub Pages (see README for the base href).
 - User tests both modes with a real camera and reports wrong messages or counts.
 - Watch the "Knees" row and its percent. If it says "not in view" while the
   knees are on the floor, the camera needs to move back or tilt down.

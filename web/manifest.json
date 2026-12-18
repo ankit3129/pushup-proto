@@ -1,12 +1,15 @@
 {
-    "name": "pushup_proto",
-    "short_name": "pushup_proto",
+    "id": ".",
+    "name": "Push-up Counter",
+    "short_name": "Push-ups",
+    "description": "Camera push-up counter prototype. Counts reps and checks form on your device.",
     "start_url": ".",
+    "scope": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "Push-up counter prototype with on-device pose detection.",
-    "orientation": "portrait-primary",
+    "background_color": "#0B0F14",
+    "theme_color": "#0B0F14",
+    "orientation": "any",
+    "categories": ["fitness", "health", "sports"],
     "prefer_related_applications": false,
     "icons": [
         {

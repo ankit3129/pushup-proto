@@ -1,7 +1,7 @@
 name: pushup_proto
-description: "Push-up counter prototype with on-device pose detection."
+description: "Camera push-up counter prototype with on-device pose detection."
 publish_to: 'none'
-version: 1.0.0+1
+version: 0.1.0+1
 
 environment:
   sdk: ^3.14.3

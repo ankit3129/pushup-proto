@@ -814,7 +814,7 @@ class _SidePanel extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                'A rep counts when your elbows bend below ${config.downAngle.round()}° and straighten above ${config.upAngle.round()}°. Keep your elbows tucked to your body. When you lower, the angle between your upper arm and your torso must stay under ${config.maxElbowFlare.round()}°. Your hands must stay still. In Normal push-ups your knees must stay off the floor. In Knee push-ups your knees must stay on the floor and the body-line check is off. If your legs are out of view, upper-body mode turns on: it also checks how far your shoulders drop toward your hands and skips the body-line check. Move back to show your whole body for the strictest count. If the camera loses you for more than ${(config.dropoutCancelMs / 1000).toStringAsFixed(1)} s, the rep in progress is cancelled.',
+                'A rep counts when your elbows bend below ${config.downAngle.round()}° and straighten above ${config.upAngle.round()}°. Keep your elbows tucked to your body. When you lower, the angle between your upper arm and your torso must stay under ${config.maxElbowFlare.round()}°. Your hands must stay still. In Normal push-ups your knees must stay in view and off the floor. In Knee push-ups your knees must stay on the floor and the body-line check is off. If your legs are out of view in Knee push-ups, upper-body mode turns on: it also checks how far your shoulders drop toward your hands and skips the body-line check. Move back to show your whole body for the strictest count. If the camera loses you for more than ${(config.dropoutCancelMs / 1000).toStringAsFixed(1)} s, the rep in progress is cancelled.',
                 style: TextStyle(
                   fontSize: 12.5,
                   height: 1.45,
@@ -932,11 +932,12 @@ class _KneeRow extends StatelessWidget {
     } else if (height <= floorShare) {
       icon = Icons.cancel_rounded;
       color = _bad;
-      text = 'Knees: on the floor. This rep will not count.';
+      text =
+          'Knees: on the floor (${(height * 100).round()}%). This rep will not count.';
     } else {
       icon = Icons.check_circle_rounded;
       color = _good;
-      text = 'Knees: off the floor. Good.';
+      text = 'Knees: off the floor (${(height * 100).round()}%). Good.';
     }
     return Row(
       children: [

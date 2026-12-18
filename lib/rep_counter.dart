@@ -51,24 +51,27 @@ enum CounterTone { neutral, info, good, warn, bad }
 /// The rules of the push-up counter. Change these to tune it for real people.
 class RepCounterConfig {
   const RepCounterConfig({
-    this.upAngle = 155,
-    this.downAngle = 95,
+    this.upAngle = 150,
+    this.downAngle = 100,
     this.straightAngle = 150,
     this.minVisibility = 0.5,
     this.armFrames = 3,
     this.minRepMs = 250,
     this.dropoutCancelMs = 700,
-    this.handMoveTolerance = 0.12,
-    this.handMoveFrames = 5,
+    this.handMoveTolerance = 0.18,
+    this.handMoveFrames = 6,
     this.edgeMargin = 0.0,
     this.minCutoff = 1.2,
     this.beta = 0.02,
     this.dCutoff = 1.0,
     this.topArmRatio = 0.92,
     this.bottomArmRatio = 0.80,
-    this.maxElbowFlare = 65,
+    this.maxElbowFlare = 80,
     this.flareBendAngle = 125,
     this.flareBendReach = 0.86,
+    this.flareFrames = 4,
+    this.minKneeVisibility = 0.15,
+    this.kneeFrames = 3,
     this.kneeOnFloorRatio = 0.25,
     this.kneeLiftedRatio = 0.55,
   });
@@ -133,6 +136,19 @@ class RepCounterConfig {
   /// Upper-body mode: shoulder-to-hand reach at or below this share of the
   /// top reach also counts as bent enough for the flare check.
   final double flareBendReach;
+
+  /// Frames the elbows must stay past [maxElbowFlare] before the rep is marked
+  /// bad. One noisy frame does not spoil the rep.
+  final int flareFrames;
+
+  /// Key points for the knees need less confidence than the arms. On the floor
+  /// the knees are often partly hidden, and it is better to read them than to
+  /// skip the knee check.
+  final double minKneeVisibility;
+
+  /// Frames the knees must stay wrong before the rep is blocked. One noisy
+  /// frame does not spoil a good rep.
+  final int kneeFrames;
 
   /// Knee height above the hands, as a share of the shoulder-to-hand reach.
   /// Knee push-ups sit near 0 and a normal plank near 1. At or below this
@@ -338,8 +354,11 @@ class PushupRepCounter {
   final OneEuroFilter _wristYFilter;
   final OneEuroFilter _flareFilter;
   int _handMoveCount = 0;
+  int _flareBadCount = 0;
+  int _kneeBadCount = 0;
   bool _flareOk = true;
   bool _kneeOk = true;
+  bool _kneesMissing = false;
   PushupMode _mode;
 
   int _reps = 0;
@@ -450,6 +469,9 @@ class PushupRepCounter {
     _topArmSpan = 0;
     _lastFullBody = null;
     _handMoveCount = 0;
+    _flareBadCount = 0;
+    _kneeBadCount = 0;
+    _kneesMissing = false;
     _elbowFilter.reset();
     _bodyFilter.reset();
     _wristXFilter.reset();
@@ -561,6 +583,8 @@ class PushupRepCounter {
         kneeRatio = reading;
       }
     }
+    final kneesNotSeen = _mode == PushupMode.normal && kneeRatio == null;
+    _kneesMissing = kneesNotSeen;
     final kneesOnFloor =
         _mode == PushupMode.normal &&
         kneeRatio != null &&
@@ -569,18 +593,19 @@ class PushupRepCounter {
         _mode == PushupMode.knees &&
         kneeRatio != null &&
         kneeRatio >= config.kneeLiftedRatio;
-    final kneeWrong = isTop && (kneesOnFloor || kneesLifted);
+    // Normal mode needs the knees in view, so it can check them. Knee mode
+    // still counts when the knees are out of view.
+    final kneeBad = kneesOnFloor || kneesLifted || kneesNotSeen;
+    _kneeBadCount = kneeBad ? _kneeBadCount + 1 : 0;
+    final kneeWrong = _kneeBadCount >= config.kneeFrames;
     if (kneeWrong && _phase != CounterPhase.waiting) _kneeOk = false;
-    const kneeMessage =
-        'Your knees are on the floor. That is a knee push-up, not a normal push-up. Switch to Knee push-ups, or lift your knees.';
-    const liftedMessage =
-        'Your knees are off the floor. That is a normal push-up, not a knee push-up. Switch to Normal push-ups, or put your knees down.';
 
     // Elbow flare: the angle between the upper arm and the torso in 3D. The
     // check runs only while the elbows are bent. At the top of the plank the
     // arm is straight down, so the angle is near 90 degrees for everyone.
     // Both arms are checked and the wider angle wins, so a flared arm still
-    // shows up when the other arm is hidden or reads small.
+    // shows up when the other arm is hidden or reads small. The angle must
+    // stay too wide for a few frames, so one noisy frame does not spoil the rep.
     double? flare;
     final bentForFlare =
         elbow <= config.flareBendAngle ||
@@ -603,25 +628,29 @@ class PushupRepCounter {
       if (widest != null) {
         flare = _flareFilter.filter(widest, dt);
         if (_phase != CounterPhase.waiting && flare > config.maxElbowFlare) {
-          _flareOk = false;
+          _flareBadCount++;
+          if (_flareBadCount >= config.flareFrames) _flareOk = false;
+        } else {
+          _flareBadCount = 0;
         }
       }
     } else {
       // Start each descent with a fresh reading. A wide angle from the last rep
       // must not carry over and spoil the next one.
       _flareFilter.reset();
+      _flareBadCount = 0;
     }
 
     if (_phase == CounterPhase.waiting) {
-      if (checkBodyLine && body! < config.straightAngle) {
+      if (kneeWrong && kneesNotSeen) {
+        _armCount = 0;
+        _say(_kneeMessage(), CounterTone.warn);
+      } else if (checkBodyLine && body! < config.straightAngle) {
         _armCount = 0;
         _say('Straighten your hips and back.', CounterTone.warn);
-      } else if (isTop && kneesOnFloor) {
+      } else if (isTop && kneeWrong) {
         _armCount = 0;
-        _say(kneeMessage, CounterTone.warn);
-      } else if (isTop && kneesLifted) {
-        _armCount = 0;
-        _say(liftedMessage, CounterTone.warn);
+        _say(_kneeMessage(), CounterTone.warn);
       } else if (isTop) {
         _armCount++;
         if (_armCount >= config.armFrames) {
@@ -643,7 +672,7 @@ class PushupRepCounter {
           _say('Straighten your hips and back.', CounterTone.warn);
         } else if (kneeWrong) {
           _armCount = 0;
-          _say(kneesOnFloor ? kneeMessage : liftedMessage, CounterTone.warn);
+          _say(_kneeMessage(), CounterTone.warn);
         } else if (_handsDrifted(drift)) {
           _armCount = 0;
           _handsOk = false;
@@ -704,6 +733,8 @@ class PushupRepCounter {
         _handMoveCount = 0;
         _flareOk = true;
         _kneeOk = true;
+        _flareBadCount = 0;
+        _kneeBadCount = 0;
         _anchorX = wristX;
         _anchorY = wristY;
         _topArmSpan = armSpan;
@@ -755,8 +786,10 @@ class PushupRepCounter {
   /// shoulder-to-hand reach. Near 0 means the knee is on the floor. Null when
   /// the model does not see the knee, or when the arm is too short to compare.
   ///
-  /// The 3D body points do not depend on the camera angle, so they win. When
-  /// they are missing, the image points give the same reading.
+  /// The 3D body points do not depend on the camera angle. The image points
+  /// show what the camera really sees. When both are there and they disagree,
+  /// the smaller value wins: a lifted knee always reads high, so a low reading
+  /// means the knee is down.
   double? _kneeLift(
     List<PosePoint> landmarks,
     List<PosePoint3D>? world,
@@ -773,27 +806,45 @@ class PushupRepCounter {
   ) {
     final knee = landmarks[spec.knee];
     if (!knee.x.isFinite || !knee.y.isFinite) return null;
-    if (knee.visibility < config.minVisibility) return null;
-    if (knee.x < config.edgeMargin || knee.x > 1 - config.edgeMargin) {
-      return null;
+    if (knee.visibility < config.minKneeVisibility) return null;
+    // A knee often sits right at the frame edge, so allow a small margin.
+    const margin = 0.1;
+    if (knee.x < -margin || knee.x > 1 + margin) return null;
+    if (knee.y < -margin || knee.y > 1 + margin) return null;
+
+    double? imageLift;
+    final shoulder = landmarks[spec.shoulder];
+    final wrist = landmarks[spec.wrist];
+    final armVisible =
+        shoulder.visibility >= config.minVisibility &&
+        wrist.visibility >= config.minVisibility &&
+        shoulder.x >= 0 &&
+        shoulder.x <= 1 &&
+        shoulder.y >= 0 &&
+        shoulder.y <= 1 &&
+        wrist.x >= 0 &&
+        wrist.x <= 1 &&
+        wrist.y >= 0 &&
+        wrist.y <= 1;
+    if (armVisible) {
+      final armSpan = math.sqrt(
+        (shoulder.x - wrist.x) * (shoulder.x - wrist.x) +
+            (shoulder.y - wrist.y) * (shoulder.y - wrist.y),
+      );
+      if (armSpan > 1e-6) imageLift = (wrist.y - knee.y) / armSpan;
     }
-    if (knee.y < config.edgeMargin || knee.y > 1 - config.edgeMargin) {
-      return null;
-    }
+
+    double? worldLift;
     if (world != null && world.length >= 33) {
       final arm = _distance3D(world[spec.shoulder], world[spec.wrist]);
       if (arm > 1e-6) {
-        return (world[spec.wrist].y - world[spec.knee].y) / arm;
+        worldLift = (world[spec.wrist].y - world[spec.knee].y) / arm;
       }
     }
-    final shoulder = landmarks[spec.shoulder];
-    final wrist = landmarks[spec.wrist];
-    final armSpan = math.sqrt(
-      (shoulder.x - wrist.x) * (shoulder.x - wrist.x) +
-          (shoulder.y - wrist.y) * (shoulder.y - wrist.y),
-    );
-    if (!(armSpan > 1e-6)) return null;
-    return (wrist.y - knee.y) / armSpan;
+
+    if (imageLift == null) return worldLift;
+    if (worldLift == null) return imageLift;
+    return math.min(imageLift, worldLift);
   }
 
   /// Angle in degrees between the upper arm (shoulder to elbow) and the torso
@@ -832,6 +883,8 @@ class PushupRepCounter {
     _flareOk = true;
     _kneeOk = true;
     _handMoveCount = 0;
+    _flareBadCount = 0;
+    _kneeBadCount = 0;
     _anchorX = wristX;
     _anchorY = wristY;
     if (calibrate) _topArmSpan = armSpan;
@@ -859,10 +912,22 @@ class PushupRepCounter {
       if (!_flareOk) 'Keep your elbows closer to your body.',
       if (!_kneeOk)
         _mode == PushupMode.normal
-            ? 'Your knees are on the floor. That is not a normal push-up.'
+            ? (_kneesMissing
+                  ? 'Your knees are not in view.'
+                  : 'Your knees are on the floor. That is not a normal push-up.')
             : 'Your knees are off the floor. That is not a knee push-up.',
     ];
     return parts.isEmpty ? '' : parts.join(' ');
+  }
+
+  String _kneeMessage() {
+    if (_mode == PushupMode.normal) {
+      if (_kneesMissing) {
+        return 'Move back or tilt the camera so your knees are in view. Normal push-ups need to see your knees.';
+      }
+      return 'Your knees are on the floor. That is a knee push-up, not a normal push-up. Switch to Knee push-ups, or lift your knees.';
+    }
+    return 'Your knees are off the floor. That is a normal push-up, not a knee push-up. Switch to Normal push-ups, or put your knees down.';
   }
 
   double _wristDrift(double wristX, double wristY) {
@@ -896,6 +961,9 @@ class PushupRepCounter {
       _topArmSpan = 0;
       _lastFullBody = null;
       _handMoveCount = 0;
+      _flareBadCount = 0;
+      _kneeBadCount = 0;
+      _kneesMissing = false;
       _elbowFilter.reset();
       _bodyFilter.reset();
       _wristXFilter.reset();

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1066004793667",
+    "project_id": "push-up-fd8ae",
+    "storage_bucket": "push-up-fd8ae.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1066004793667:android:fbc0df009d7add7d9bc7f6",
+        "android_client_info": {
+          "package_name": "com.example.pushup_proto"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAHd3AyaHo2rtQH9tDJ16dQgIkI5h5HBWk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

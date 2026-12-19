@@ -20,6 +20,22 @@ Shared note between coding agents. Read it before you start. Update it before yo
 - APK: built by GitHub Actions (`.github/workflows/android-apk.yml`) on a `v*` tag and attached to the release. `android/app/build.gradle.kts` sets `minSdk = 28` (Android 9), because `mediapipe_vision` needs API 28. Since v0.3.0 the APK has the live camera counter: `lib/live_pose_native.dart` uses the `camera` plugin and MediaPipe Pose Landmarker live stream, with the same `PushupRepCounter`.
 - No real-camera test done yet for the two push-up modes.
 
+## Done in the last change
+
+Added Firebase accounts to the phone app.
+
+- Firebase project `push-up-fd8ae`, Android app `com.example.pushup_proto`.
+  `android/app/google-services.json` is in the repo and the
+  google-services Gradle plugin 4.6.0 is added.
+- New packages: `firebase_core`, `firebase_auth`, `cloud_firestore`.
+- New `lib/account.dart`: `AuthGate` shows a sign-in page (email + password)
+  on the phone, then the counter. The first sign-in creates
+  `users/{uid}` with `email`, `elo: 1000`, `wins: 0`, `losses: 0`.
+  A Sign out button is in the Account card. The web build skips accounts.
+- Firestore security rule still has to be set in the console:
+  `match /users/{uid} { allow read, write: if request.auth != null && request.auth.uid == uid; }`
+- Version bumped to 0.4.0+4. Not released yet, not tested on a phone.
+
 ## Done
 
 - Pose detection + rep counting prototype.

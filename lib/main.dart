@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'account.dart';
 import 'camera_preview.dart';
 import 'live_pose.dart';
 import 'rep_counter.dart';
@@ -44,7 +45,7 @@ class PushupCounterApp extends StatelessWidget {
         ),
         fontFamily: 'Segoe UI',
       ),
-      home: const CounterPage(),
+      home: const AuthGate(child: CounterPage()),
     );
   }
 }
@@ -899,10 +900,62 @@ class _SidePanel extends StatelessWidget {
             ],
           ),
         ),
+        if (accountEnabled) ...[
+          const SizedBox(height: 14),
+          const _AccountCard(),
+        ],
       ],
     );
   }
 
+}
+
+class _AccountCard extends StatelessWidget {
+  const _AccountCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final email = signedInEmail;
+    return _Card(
+      child: Row(
+        children: [
+          const Icon(
+            Icons.account_circle_outlined,
+            size: 20,
+            color: Colors.white70,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'ACCOUNT',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.6,
+                    color: Colors.white54,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  email ?? 'Signed in',
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          TextButton(onPressed: signOut, child: const Text('Sign out')),
+        ],
+      ),
+    );
+  }
 }
 
 String _phaseLabel(CounterUpdate s, bool running, PushupMode mode) {

@@ -38,7 +38,7 @@ Run from the project root. Flutter is at C:/Users/ankit/flutter; add it to PATH 
 - lib/camera_preview_web.dart: video + skeleton painter. Full-body points include knees (25, 26).
 - test/rep_counter_test.dart: synthetic pose() and worldPose() helpers, Sim class, 47 tests. worldPose() builds a side-view body in meters: wrist on the floor, shoulder above it, torso along -x, knee height from kneeRatio.
 - .github/workflows/android-apk.yml: builds the release APK on GitHub Actions and attaches it to the release for each `v*` tag. Use `workflow_dispatch` to run it by hand.
-- android/: Android app shell. `lib/live_pose_stub.dart` is used off web, so the APK has the UI but no live camera counter yet.
+- android/: Android app shell. `minSdk = 28` (Android 9), because `mediapipe_vision` needs API 28. `lib/live_pose_stub.dart` is used off web, so the APK has the UI but no live camera counter yet.
 
 ## Features already done
 

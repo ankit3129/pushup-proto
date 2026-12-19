@@ -17,7 +17,7 @@ Shared note between coding agents. Read it before you start. Update it before yo
 - Last verified: flutter analyze (no issues), flutter test (47 passed), flutter build web --release (ok), local server returns 200.
 - App served at http://127.0.0.1:8080/ (static server).
 - Version: 0.2.0+2 (tag v0.2.0).
-- APK: built by GitHub Actions (`.github/workflows/android-apk.yml`) on a `v*` tag and attached to the release. The APK is a prototype UI build; the live camera counter is web only until Android pose code is added.
+- APK: built by GitHub Actions (`.github/workflows/android-apk.yml`) on a `v*` tag and attached to the release. `android/app/build.gradle.kts` sets `minSdk = 28` (Android 9), because `mediapipe_vision` needs API 28. The APK is a prototype UI build; the live camera counter is web only until Android pose code is added.
 - No real-camera test done yet for the two push-up modes.
 
 ## Done

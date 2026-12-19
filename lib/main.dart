@@ -423,7 +423,7 @@ class _SetupPanel extends StatelessWidget {
                 SizedBox(height: 12),
                 _Tip(
                   number: '4',
-                  text: 'Get into a plank with straight arms. Lower your chest until your elbows pass 95 degrees. Push back up.',
+                  text: 'Get into a plank with straight arms. Lower your chest until your elbows bend to about 90 degrees. Push back up.',
                 ),
               ],
             ),
@@ -810,9 +810,9 @@ class _SidePanel extends StatelessWidget {
                     : (upperOnly ? 'Upper-body mode' : 'Body line'),
                 value: visible && !upperOnly && !kneeMode ? s.bodyAngle : null,
                 hint: kneeMode
-                    ? 'Knees stay on the floor. Body-line check is off. Reps count from elbow bend, arm reach and still hands.'
+                    ? 'Knees stay on the floor. Body-line check is off. Reps count from elbow bend and arm reach.'
                     : upperOnly
-                    ? 'Legs are not in view. Reps count from elbow bend, arm reach and still hands.'
+                    ? 'Legs are not in view. Reps count from elbow bend and arm reach.'
                     : 'Keep above ${config.straightAngle.round()}° for a straight body',
                 color: kneeMode || upperOnly ? _warn : (bodyBad ? _bad : _good),
               ),
@@ -889,7 +889,7 @@ class _SidePanel extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                'A rep counts when your elbows bend below ${config.downAngle.round()}° and straighten above ${config.upAngle.round()}°. Keep your elbows tucked to your body. When you lower, the angle between your upper arm and your torso must stay under ${config.maxElbowFlare.round()}°. Your hands must stay still. In Normal push-ups your knees must be in view and off the floor at the top. If they hide while you lower, the rep still counts. In Knee push-ups your knees must stay on the floor and the body-line check is off. If your legs are out of view in Knee push-ups, upper-body mode turns on: it also checks how far your shoulders drop toward your hands and skips the body-line check. Move back to show your whole body for the strictest count. If the camera loses you for more than ${(config.dropoutCancelMs / 1000).toStringAsFixed(1)} s, the rep in progress is cancelled.',
+                'A rep counts when your elbows bend below ${config.downAngle.round()}° and straighten above ${config.upAngle.round()}°. The elbow angle uses the 3D body points when the model provides them, so the camera angle matters less. Keep your elbows tucked to your body. When you lower, the angle between your upper arm and your torso must stay under ${config.maxElbowFlare.round()}°. In Normal push-ups your knees must be in view at the top, off the floor, and in line with your hips and shoulders. If they hide while you lower, the rep still counts. In Knee push-ups your knees must stay on the floor and the body-line check is off. If your legs are out of view in Knee push-ups, upper-body mode turns on: it also checks how far your shoulders drop toward your hands and skips the body-line check. Move back to show your whole body for the strictest count. While you lower, the app does not warn you if your arms or knees leave the view. It waits for you to come back up. If the camera loses you for more than ${(config.dropoutCancelMs / 1000).toStringAsFixed(1)} s, the rep in progress is cancelled.',
                 style: TextStyle(
                   fontSize: 12.5,
                   height: 1.45,
@@ -907,7 +907,11 @@ class _SidePanel extends StatelessWidget {
 
 String _phaseLabel(CounterUpdate s, bool running, PushupMode mode) {
   if (!running) return 'Camera off';
-  if (!s.visible) return 'Body not in view';
+  if (!s.visible) {
+    return s.phase == CounterPhase.waiting
+        ? 'Body not in view'
+        : 'Hold on · finish your rep';
+  }
   final kneeMode = mode == PushupMode.knees;
   if (kneeMode) {
     return switch (s.phase) {

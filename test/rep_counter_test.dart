@@ -80,23 +80,52 @@ List<PosePoint> pose({
   return points;
 }
 
-/// Builds 3D world body points. The torso runs from the shoulder to the hip
-/// along x. The upper arm makes [flareDeg] degrees with the torso: about 45
-/// for tucked elbows and about 90 for flared elbows.
+/// Builds 3D world body points in meters, with y down. The wrist sits on the
+/// floor at y = 0 and the shoulder sits above it. The elbow angle sets the
+/// shoulder height. The upper arm makes [flareDeg] degrees with the torso,
+/// which runs from the shoulder to the hip along -x. The knee sits at the
+/// wanted height above the hand, as a share of the arm reach, so a high knee
+/// ratio puts the knee near the body line (a normal plank) and a low ratio
+/// drops it below the body line (a knee push-up).
 List<PosePoint3D> worldPose({
   required double flareDeg,
+  double elbowDeg = 170,
   bool rightSide = true,
   double kneeRatio = 0.95,
   double? otherFlareDeg,
 }) {
+  const l1 = 0.27; // upper arm
+  const l2 = 0.29; // forearm
   final points = List.generate(33, (_) => const PosePoint3D(x: 0, y: 0, z: 0));
-  final f = flareDeg * math.pi / 180;
-  const shoulder = PosePoint3D(x: 0, y: 0, z: 0);
-  const hip = PosePoint3D(x: 0.4, y: 0, z: 0);
-  final elbow = PosePoint3D(x: 0.3 * math.cos(f), y: 0, z: 0.3 * math.sin(f));
-  const wrist = PosePoint3D(x: 0.3, y: 0.4, z: 0);
-  const ankle = PosePoint3D(x: 0.8, y: 0, z: 0);
-  final knee = PosePoint3D(x: -0.2, y: 0.4 - 0.5 * kneeRatio, z: 0);
+  final e = elbowDeg * math.pi / 180;
+  // Shoulder-to-wrist distance from the elbow angle.
+  final d = math.sqrt(l1 * l1 + l2 * l2 - 2 * l1 * l2 * math.cos(e));
+  final shoulder = PosePoint3D(x: 0, y: -d, z: 0);
+  const wrist = PosePoint3D(x: 0, y: 0, z: 0);
+  // Angle at the shoulder between the vertical arm line and the upper arm.
+  final cosA = ((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)).clamp(-1.0, 1.0);
+  final sinA = math.sin(math.acos(cosA));
+  PosePoint3D elbowFor(double flare) {
+    final f = flare * math.pi / 180;
+    if (sinA < 1e-6) {
+      return PosePoint3D(x: 0, y: shoulder.y + l1, z: 0);
+    }
+    final cosPsi = (math.cos(f) / sinA).clamp(-1.0, 1.0);
+    final sinPsi = math.sqrt(1 - cosPsi * cosPsi);
+    return PosePoint3D(
+      x: shoulder.x - l1 * sinA * cosPsi,
+      y: shoulder.y + l1 * cosA,
+      z: l1 * sinA * sinPsi,
+    );
+  }
+  final elbow = elbowFor(flareDeg);
+  final hip = PosePoint3D(x: shoulder.x - 0.4, y: shoulder.y, z: 0);
+  final ankle = PosePoint3D(x: shoulder.x - 1.1, y: shoulder.y, z: 0);
+  final knee = PosePoint3D(
+    x: shoulder.x - 0.7,
+    y: wrist.y - d * kneeRatio,
+    z: 0,
+  );
   if (rightSide) {
     points[12] = shoulder;
     points[14] = elbow;
@@ -113,12 +142,7 @@ List<PosePoint3D> worldPose({
     points[25] = knee;
   }
   if (otherFlareDeg != null) {
-    final g = otherFlareDeg * math.pi / 180;
-    final otherElbow = PosePoint3D(
-      x: 0.3 * math.cos(g),
-      y: 0,
-      z: -0.3 * math.sin(g),
-    );
+    final otherElbow = elbowFor(otherFlareDeg);
     if (rightSide) {
       points[11] = shoulder;
       points[13] = otherElbow;
@@ -186,6 +210,7 @@ class Sim {
         ? null
         : worldPose(
             flareDeg: _currentElbow >= 150 ? 90 : (flare ?? 45),
+            elbowDeg: _currentElbow,
             rightSide: rightSide,
             kneeRatio: kr ?? 0.95,
             otherFlareDeg: other == null
@@ -335,6 +360,64 @@ void main() {
     expect(result.reps, 1);
   });
 
+  test('counts a rep from the 3D elbow bend when the image arm looks straight', () {
+    // A front camera can flatten a bent arm into a straight line in 2D.
+    // The 3D body points still show the real elbow angle.
+    final counter = PushupRepCounter();
+    var t = 0.0;
+    CounterUpdate send(double elbowDeg) {
+      t += 50;
+      return counter.update(
+        pose(elbowDeg: 170),
+        timestampMs: t,
+        worldLandmarks: worldPose(
+          flareDeg: 45,
+          elbowDeg: elbowDeg,
+          kneeRatio: 0.95,
+        ),
+      );
+    }
+
+    for (var i = 0; i < 8; i++) {
+      send(170);
+    }
+    for (var i = 1; i <= 12; i++) {
+      send(170 - 90 * (i / 12));
+    }
+    for (var i = 0; i < 4; i++) {
+      send(80);
+    }
+    for (var i = 1; i <= 12; i++) {
+      send(80 + 90 * (i / 12));
+    }
+    late CounterUpdate result;
+    for (var i = 0; i < 8; i++) {
+      result = send(170);
+    }
+    expect(result.reps, 1);
+  });
+
+  test('arms with moderate confidence still count', () {
+    final sim = Sim();
+    sim.hold(sim._pose(elbowDeg: 170, visibility: 0.35), 10);
+    for (var i = 1; i <= 12; i++) {
+      sim.step(
+        sim._pose(elbowDeg: 170 - 90 * (i / 12), visibility: 0.35),
+      );
+    }
+    sim.hold(sim._pose(elbowDeg: 80, visibility: 0.35), 4);
+    for (var i = 1; i <= 12; i++) {
+      sim.step(
+        sim._pose(elbowDeg: 80 + 90 * (i / 12), visibility: 0.35),
+      );
+    }
+    final result = sim.hold(
+      sim._pose(elbowDeg: 170, visibility: 0.35),
+      8,
+    );
+    expect(result.reps, 1);
+  });
+
   test('does not count a half rep', () {
     final sim = Sim();
     sim.hold(sim._pose(elbowDeg: 170), 10);
@@ -392,23 +475,18 @@ void main() {
     },
   );
 
-  test(
-    'does not count a rep when the hands move mid-rep, then counts a clean one',
-    () {
-      final sim = Sim();
-      sim.hold(sim._pose(elbowDeg: 170), 10);
-      sim.ramp(from: 170, to: 80, frames: 12);
-      sim.hold(sim._pose(elbowDeg: 80), 4);
-      // Hands slide on the floor at the bottom of the rep, toward the body.
-      sim.hold(sim._pose(elbowDeg: 80, wristShift: -0.30), 14);
-      sim.hold(sim._pose(elbowDeg: 170), 8);
-      expect(sim.counter.snapshot.reps, 0);
-      expect(sim.updates.any((u) => u.message.contains('hands still')), isTrue);
-      sim.hold(sim._pose(elbowDeg: 170), 8);
-      final good = sim.doRep();
-      expect(good.reps, 1);
-    },
-  );
+  test('wrist movement while lowering does not block the rep', () {
+    final sim = Sim();
+    sim.hold(sim._pose(elbowDeg: 170), 10);
+    sim.ramp(from: 170, to: 80, frames: 12);
+    sim.hold(sim._pose(elbowDeg: 80), 4);
+    // A guessed or wobbling wrist at the bottom must not spoil the rep.
+    sim.hold(sim._pose(elbowDeg: 80, wristShift: -0.30), 14);
+    sim.ramp(from: 80, to: 170, frames: 12);
+    final result = sim.hold(sim._pose(elbowDeg: 170), 8);
+    expect(result.reps, 1);
+    expect(sim.updates.any((u) => u.message.contains('hands still')), isFalse);
+  });
 
   test('small wrist jitter while the arms bend does not spoil the rep', () {
     final sim = Sim();
@@ -484,7 +562,7 @@ void main() {
     sim.hold(sim._pose(elbowDeg: 170), 10);
     sim.ramp(from: 170, to: 80, frames: 12);
     sim.hold(sim._pose(elbowDeg: 80), 3);
-    final lost = sim.loseBody(40);
+    final lost = sim.loseBody(140);
     expect(lost.visible, isFalse);
     expect(lost.phase, CounterPhase.waiting);
     expect(lost.message, contains('cancelled'));
@@ -510,7 +588,7 @@ void main() {
     () {
       final sim = Sim();
       final points = sim._pose(elbowDeg: 170);
-      points[16] = const PosePoint(x: 1.05, y: 0.5, visibility: 0.95);
+      points[16] = const PosePoint(x: 1.3, y: 0.5, visibility: 0.95);
       final result = sim.hidePose(points);
       expect(result.visible, isFalse);
       expect(result.reps, 0);
@@ -547,17 +625,17 @@ void main() {
     expect(result.upperBodyOnly, isTrue);
   });
 
-  test('upper-body mode rejects moving hands', () {
+  test('upper-body mode counts even when the wrist wobbles', () {
     final sim = Sim(legsVisible: false);
     sim.counter.setMode(PushupMode.knees);
     sim.hold(sim._pose(elbowDeg: 170), 10);
     sim.ramp(from: 170, to: 80, frames: 12);
     sim.hold(sim._pose(elbowDeg: 80), 4);
-    // Hands slide on the floor at the bottom of the rep, toward the body.
     sim.hold(sim._pose(elbowDeg: 80, wristShift: -0.30), 14);
-    sim.hold(sim._pose(elbowDeg: 170), 8);
-    expect(sim.counter.snapshot.reps, 0);
-    expect(sim.updates.any((u) => u.message.contains('hands still')), isTrue);
+    sim.ramp(from: 80, to: 170, frames: 12);
+    final result = sim.hold(sim._pose(elbowDeg: 170), 8);
+    expect(result.reps, 1);
+    expect(sim.updates.any((u) => u.message.contains('hands still')), isFalse);
   });
 
   test('upper-body mode counts a front-view rep from the arm reach', () {
@@ -584,10 +662,10 @@ void main() {
     final sim = Sim(flareDeg: 45);
     final result = sim.doRep();
     expect(result.reps, 1);
-    final bottom = sim.updates.lastWhere(
-      (u) => u.phase == CounterPhase.down && u.elbowFlare != null,
-    );
-    expect(bottom.elbowFlare!, closeTo(45, 4));
+    final flares = sim.updates
+        .where((u) => u.elbowFlare != null)
+        .map((u) => u.elbowFlare!);
+    expect(flares.reduce(math.min), closeTo(45, 4));
   });
 
   test('flared elbows do not count and ask to tuck the elbows', () {
@@ -806,5 +884,67 @@ void main() {
     sim.counter.setMode(PushupMode.knees);
     expect(sim.counter.snapshot.reps, 0);
     expect(sim.counter.mode, PushupMode.knees);
+  });
+
+  test('arms out of view at the bottom show no warning and the rep counts', () {
+    final sim = Sim();
+    sim.hold(sim._pose(elbowDeg: 170), 10);
+    sim.ramp(from: 170, to: 80, frames: 12);
+    sim.hold(sim._pose(elbowDeg: 80), 3);
+    // At the bottom the arms drop out of the frame for about one second.
+    sim.patch = (points) {
+      final out = [...points];
+      for (final i in [11, 12, 13, 14, 15, 16]) {
+        out[i] = const PosePoint(x: 0.5, y: 0.5, visibility: 0.0);
+      }
+      return out;
+    };
+    final before = sim.updates.length;
+    sim.hold(sim._pose(elbowDeg: 80), 35);
+    final during = sim.updates.sublist(before);
+    expect(during.every((u) => u.visible), isFalse);
+    expect(
+      during.any(
+        (u) =>
+            u.message.contains('Stay in view') ||
+            u.message.contains('in the frame'),
+      ),
+      isFalse,
+    );
+    expect(during.last.phase, CounterPhase.down);
+    sim.patch = null;
+    sim.ramp(from: 80, to: 170, frames: 12);
+    final result = sim.hold(sim._pose(elbowDeg: 170), 8);
+    expect(result.reps, 1);
+  });
+
+  test('normal mode rejects knee push-ups when the knee height reads high', () {
+    // Knee push-ups can read above the floor line, because the knee joint is
+    // higher than the wrist joint. The 3D shoulder-hip-knee angle is bent, so
+    // the counter still sees the knees are on the floor.
+    final sim = Sim(flareDeg: 45, kneeRatio: 0.3);
+    final result = sim.doRep();
+    expect(result.reps, 0);
+    expect(sim.updates.any((u) => u.message.contains('knee push-up')), isTrue);
+  });
+
+  test('knees reading low mid-rep show no warning and the rep counts', () {
+    final sim = Sim(flareDeg: 45, kneeRatio: 0.95);
+    sim.hold(sim._pose(elbowDeg: 170), 10);
+    // While lowering, the knee points move near the hands as the chest drops.
+    sim.kneeRatio = 0.05;
+    sim.ramp(from: 170, to: 80, frames: 12);
+    sim.hold(sim._pose(elbowDeg: 80), 6);
+    sim.ramp(from: 80, to: 170, frames: 12);
+    final result = sim.hold(sim._pose(elbowDeg: 170), 8);
+    expect(result.reps, 1);
+    expect(
+      sim.updates.any(
+        (u) =>
+            u.message.contains('knees are in view') ||
+            u.message.contains('knee push-up'),
+      ),
+      isFalse,
+    );
   });
 }

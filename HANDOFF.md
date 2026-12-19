@@ -7,16 +7,17 @@ Shared note between coding agents. Read it before you start. Update it before yo
 - Branch: main.
 - Long-term goal: a mobile competitive app with Elo matchmaking and
   1-minute push-up matches. See OWNER_GOAL.md.
-- Last change: fixed Normal mode blocking good reps with lifted knees. The
-  knee height now uses the 3D world points when present, and the knee-on-floor
-  threshold is 0.07.
+- Last change: Normal mode now rejects knee push-ups that slipped through.
+  The knee check also reads the 3D shoulder-hip-knee angle (`kneeStraightAngle`
+  160). Earlier change: no error messages while lowering; dropout 4.0 s.
 - Latest counter tuning: knee-on-floor threshold 0.07. The knee height now
   uses the 3D world points when present, because the image points can read a
   lifted knee as low from a side or floor camera. Normal mode checks the knees
-  at the top and ignores hidden knees during the descent.
-- Last verified: flutter analyze (no issues), flutter test (41 passed). The
-  web build was not rerun for this change.
+  at the top and ignores the knees during the descent.
+- Last verified: flutter analyze (no issues), flutter test (47 passed), flutter build web --release (ok), local server returns 200.
 - App served at http://127.0.0.1:8080/ (static server).
+- Version: 0.2.0+2 (tag v0.2.0).
+- APK: built by GitHub Actions (`.github/workflows/android-apk.yml`) on a `v*` tag and attached to the release. The APK is a prototype UI build; the live camera counter is web only until Android pose code is added.
 - No real-camera test done yet for the two push-up modes.
 
 ## Done
@@ -34,6 +35,75 @@ Shared note between coding agents. Read it before you start. Update it before yo
 
 ## Done in the last change
 
+Fixed a real-camera report: Normal mode let a knee push-up count, and one rep
+was missed.
+
+- Root cause for the knee push-up: the knee-on-floor check used only the knee
+  height above the hand. On the floor the knee joint sits higher than the wrist
+  joint, so a real knee push-up reads a little above the 0.07 line and passed.
+- The knee reading now also gives the 3D shoulder-hip-knee angle. A straight
+  plank sits near 180 degrees; in a knee push-up the knee drops below the body
+  line, so the angle bends well below. Normal mode counts the knees as on the
+  floor when the height is low OR the angle is bent below `kneeStraightAngle`
+  (160 degrees).
+- worldPose() test helper rewritten as a real side-view body in meters (wrist
+  on the floor, shoulder above it, torso along -x, knee height from ratio). The
+  knee height and the hip angle now agree.
+- New test: normal mode rejects knee push-ups when the knee height reads high.
+- The missed rep was not reproduced in the tests. Ask the user for the message
+  shown and the side-panel numbers (elbow angle, elbow flare, knees) when it
+  happens.
+
+## Done two changes ago
+
+Fixed a real-camera report: on the way down the app said the arms or knees
+were not in view. It should wait for the person to come back up.
+
+- During a rep (phase up or down), a loss of view no longer shows a warning.
+  The counter keeps the last message, keeps the phase, and waits for the pose
+  to return. The HUD shows "Hold on · finish your rep" instead of "Body not in
+  view".
+- The knee check now runs only before the plank starts (phase waiting).
+  Mid-rep, a hidden knee or a knee that reads low is ignored. It does not warn
+  and does not mark the rep bad. Knee messages are removed from the rep reason
+  text.
+- Arm points can sit up to 0.2 outside the frame edge (was 0.1), so a hand at
+  the bottom edge does not drop the frame.
+- `dropoutCancelMs` raised from 1.5 s to 4.0 s. A loss shorter than that keeps
+  the rep in progress. The cancel message is now "Rep cancelled. Get back into
+  a plank."
+- New tests: arms out of view at the bottom show no warning and the rep counts;
+  knees reading low mid-rep show no warning and the rep counts.
+
+## Done three changes ago
+
+Fixed a real-camera report: on the way down the app said "Keep your hands
+still" and "Show your shoulders", and no reps counted in either mode.
+
+- The elbow angle now comes from the 3D world points when present. The 2D image
+  angle changes with the camera view; research shows it can move over 40
+  degrees while the joint holds still. The image angle is only a fallback.
+- In upper-body mode the shoulder-to-hand reach now also uses the 3D points,
+  so a front camera reads the chest drop better.
+- The hand-still check is removed. It blocked good reps when the wrist point
+  moved or wobbled at the bottom. The message and config fields are gone.
+- Confidence floor lowered from 0.5 to 0.3 (`minVisibility`). A shoulder,
+  elbow or wrist can now be up to 0.1 outside the frame edge and still count.
+  If the image elbow point is missing but 3D points exist, the arm still counts.
+- If the frame loses the arm for less than 350 ms, the screen keeps the last
+  message and does not flash a warning.
+- Rep-in-progress cancel time raised from 0.7 s to 1.5 s so a short pose loss
+  at the bottom does not cancel the rep.
+- New tests: 3D elbow bend counts when the image arm looks straight; moderate
+  confidence arms still count; wrist movement no longer blocks a rep in either
+  mode. Removed the old moving-hands rejection tests.
+- UI text updated: the setup tip says elbows about 90 degrees, and the "How it
+  counts" text no longer says hands must stay still.
+- 3D world pose test helper now builds a real elbow bend and sets knee height
+  relative to the hand, so 3D tests stay honest.
+
+## Done four changes ago
+
 Fixed a real-camera report: Normal mode rejected reps and said the knees were
 on the floor, even when the knees were lifted.
 
@@ -47,7 +117,7 @@ on the floor, even when the knees were lifted.
 - Note for the mobile app: rebuild the APK with this code. The old APK still
   has the bug.
 
-## Done in the change before that
+## Done five changes ago
 
 Made the web prototype feel and install like an app, with no new features
 beyond the camera and counter.
@@ -64,7 +134,7 @@ beyond the camera and counter.
   the right `--base-href`, test, privacy, and the mobile Elo plan.
 - Bumped pubspec version to 0.1.0+1.
 
-## Done two changes ago
+## Done six changes ago
 
 On a real camera the upper body hides the knees while going down. The counter
 saw the knees at the top, then lost them mid-rep, warned "move back", and did
@@ -81,7 +151,7 @@ not count the rep.
   hide while lowering.
 - New test: knees hide during the descent, rep still counts.
 
-## Done in the change before that
+## Done seven changes ago
 
 The earlier round was too strict on a real camera. These changes loosen it:
 
@@ -109,6 +179,8 @@ The earlier round was too strict on a real camera. These changes loosen it:
 
 ## Next
 
+- Download the APK from the latest GitHub release and install it on the phone. Expect the UI and the "camera runs in the web build" message, not a working counter.
+- Add Android camera + pose support (reuse `lib/rep_counter.dart`, pass world landmarks), then rebuild the APK from the same workflow.
 - User tests the app on a phone browser and installs it to the home screen.
 - Other AI posts the built app to GitHub Pages (see README for the base href).
 - User tests both modes with a real camera and reports wrong messages or counts.
@@ -116,8 +188,6 @@ The earlier round was too strict on a real camera. These changes loosen it:
   knees are on the floor, the camera needs to move back or tilt down.
 - If good reps are still rejected as flared, raise `maxElbowFlare` above 80.
 - If wide reps still count, lower it below 80.
-- If good reps are rejected for moving hands, raise `handMoveTolerance` above
-  0.18 or raise `handMoveFrames`.
 - If floor knees in Normal mode still count, lower `kneeOnFloorRatio` or raise
   `minKneeVisibility`.
 - If Normal mode still rejects lifted knees, check that the mobile pose code
@@ -130,6 +200,11 @@ The earlier round was too strict on a real camera. These changes loosen it:
   in view at the top, Normal mode asks the user to move back so the knees are
   visible. Upper-body mode is still on in Knee push-ups when the legs are out
   of view. If the knees hide only after the descent starts, the rep counts.
+- The hand-still check is removed. A squat in front of the camera could count
+  if the arms bend like a push-up and the knees pass the knee check.
+- Real-camera test still needed after the 3D elbow change. Watch the elbow
+  angle in the side panel: at the top it should be above 150, at the bottom
+  below 100.
 - The elbow flare check needs the 3D body points from the model. There is no
   image fallback for it.
 - Live camera behavior not verified by an agent; no camera is available here.

@@ -4,8 +4,8 @@ A Flutter web prototype for the competitive push-up app. This first version only
 has the camera, the pose detection, and the rep counter.
 
 - Counts push-up reps from a live camera feed.
-- Checks form while counting: elbow bend, straight body, still hands, elbow
-  flare, and knee position.
+- Checks form while counting: elbow bend, straight body, elbow flare, and
+  knee position. It uses the 3D body points so the camera angle matters less.
 - Has two modes: Normal push-ups and Knee push-ups.
 - Runs in the browser. Video and pose detection stay on the device.
 - Works as an installable web app: open it in a phone or desktop browser and
@@ -44,6 +44,20 @@ flutter build web --release --no-web-resources-cdn --base-href /<repo>/
 If it is served from the root of a user site, omit `--base-href`.
 
 `web/.nojekyll` is included so GitHub Pages serves the build files as they are.
+
+## Android APK (prototype)
+
+GitHub Actions builds a release APK for every tag that starts with `v` and
+attaches it to that GitHub release. You can also run the **Android APK**
+workflow by hand from the Actions tab.
+
+```powershell
+flutter build apk --release --no-tree-shake-icons
+```
+
+The APK is a prototype UI build. The camera counter runs in the web build,
+because `lib/live_pose_stub.dart` is used on Android. Phone camera support is
+the next step. See `HANDOFF.md`.
 
 ## Test
 

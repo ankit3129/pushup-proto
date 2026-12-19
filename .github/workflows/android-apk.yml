@@ -1,0 +1,58 @@
+name: Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+
+      - name: Get packages
+        run: flutter pub get
+
+      - name: Build release APK
+        run: flutter build apk --release --no-tree-shake-icons
+
+      - name: Rename APK
+        run: cp build/app/outputs/flutter-apk/app-release.apk pushup-counter-prototype.apk
+
+      - name: Keep APK as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pushup-counter-apk
+          path: pushup-counter-prototype.apk
+
+      - name: Attach APK to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: pushup-counter-prototype.apk
+          name: Prototype ${{ github.ref_name }}
+          body: |
+            Prototype release ${{ github.ref_name }}.
+
+            - Web app: https://ankit3129.github.io/pushup-proto/
+            - Android APK: `pushup-counter-prototype.apk` (attached below).
+            - Camera-based push-up counter with Normal and Knee modes.
+
+            The APK is a prototype UI build. The live camera counter runs in the
+            web build. Phone camera support is the next step. See `HANDOFF.md`.

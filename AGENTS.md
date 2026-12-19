@@ -36,20 +36,33 @@ Run from the project root. Flutter is at C:/Users/ankit/flutter; add it to PATH 
 - lib/live_pose_stub.dart: non-web stub with setMode.
 - lib/main.dart: UI. Mode selector, side panel, message banner, setup panel.
 - lib/camera_preview_web.dart: video + skeleton painter. Full-body points include knees (25, 26).
-- test/rep_counter_test.dart: synthetic pose() and worldPose() helpers, Sim class, 41 tests.
+- test/rep_counter_test.dart: synthetic pose() and worldPose() helpers, Sim class, 47 tests. worldPose() builds a side-view body in meters: wrist on the floor, shoulder above it, torso along -x, knee height from kneeRatio.
+- .github/workflows/android-apk.yml: builds the release APK on GitHub Actions and attaches it to the release for each `v*` tag. Use `workflow_dispatch` to run it by hand.
+- android/: Android app shell. `lib/live_pose_stub.dart` is used off web, so the APK has the UI but no live camera counter yet.
 
 ## Features already done
 
 - Pose detection + rep counting.
 - Upper-body mode when legs are out of view.
 - Frozen camera feed fix.
-- Hand-still check made forgiving.
+- Elbow angle uses 3D world points when present, with image points as fallback.
+  Hand movement no longer blocks a rep.
+- Visibility floor is 0.3, and body points up to 0.2 outside the frame edge are
+  still read.
 - Elbow flare rejection ("no flaring elbows").
 - Two modes: Normal push-ups and Knee push-ups.
   - Normal mode rejects knee push-ups and says knees are on the floor.
+  - Normal mode also rejects a bent 3D shoulder-hip-knee line (below
+    `kneeStraightAngle`, 160 degrees), because the knee height alone can read
+    high when the knee rests on the floor.
   - Knee mode rejects lifted knees at the top.
   - The knee height uses the 3D world points when present. Image points are
     only a fallback, because camera angle can make a lifted knee read low.
+- The knee check runs only before the plank starts. Mid-rep the knees are
+  ignored, so a hidden or low-reading knee does not warn or block the rep.
+- During a rep, a loss of view holds the last message and keeps the phase.
+  It shows no warning and waits for the person to come back up. A loss longer
+  than 4.0 s cancels the rep in progress.
 
 ## Rules for changes
 
@@ -58,6 +71,7 @@ Run from the project root. Flutter is at C:/Users/ankit/flutter; add it to PATH 
 - Do not run broad test suites unless asked.
 - Do not commit secrets or .env files.
 - Commit before you hand off to the other agent.
+- There is no Android SDK on this machine. Do not try a local APK build. Push a `v*` tag or run the Android APK workflow to get an APK.
 
 ## Sync between agents
 

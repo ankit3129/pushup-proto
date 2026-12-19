@@ -4,8 +4,12 @@ import 'package:material_ui/material_ui.dart';
 
 import 'account.dart';
 import 'camera_preview.dart';
+import 'design.dart';
 import 'live_pose.dart';
+import 'profile.dart';
+import 'profile_setup_page.dart';
 import 'rep_counter.dart';
+import 'update_service.dart';
 
 void main() {
   runApp(const PushupCounterApp());
@@ -43,9 +47,9 @@ class PushupCounterApp extends StatelessWidget {
           seedColor: _accent,
           brightness: Brightness.dark,
         ),
-        fontFamily: 'Segoe UI',
+        fontFamily: kBodyFont,
       ),
-      home: const AuthGate(child: CounterPage()),
+      home: const UpdatePromptHost(child: AuthGate(child: CounterPage())),
     );
   }
 }
@@ -177,9 +181,10 @@ class _Header extends StatelessWidget {
               const Text(
                 'Push-up Counter',
                 style: TextStyle(
-                  fontSize: 22,
+                  fontFamily: kDisplayFont,
+                  fontSize: 27,
                   fontWeight: FontWeight.w800,
-                  letterSpacing: -0.2,
+                  letterSpacing: 0.2,
                   color: Colors.white,
                 ),
               ),
@@ -589,10 +594,11 @@ class _LiveHud extends StatelessWidget {
             Text(
               '${snapshot.reps}',
               style: TextStyle(
-                fontSize: 42,
+                fontFamily: kDisplayFont,
+                fontSize: 46,
                 height: 0.95,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -1.5,
+                fontWeight: FontWeight.w900,
+                letterSpacing: -0.5,
                 color: visible ? _accent : Colors.white,
               ),
             ),
@@ -752,10 +758,11 @@ class _SidePanel extends StatelessWidget {
                   Text(
                     '${s.reps}',
                     style: TextStyle(
-                      fontSize: 92,
+                      fontFamily: kDisplayFont,
+                      fontSize: 96,
                       height: 0.95,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -3,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: -1,
                       color: visible ? _accent : Colors.white,
                     ),
                   ),
@@ -907,55 +914,252 @@ class _SidePanel extends StatelessWidget {
       ],
     );
   }
-
 }
 
 class _AccountCard extends StatelessWidget {
   const _AccountCard();
 
+  Future<void> _editProfile(
+    BuildContext context,
+    ProfileController controller,
+  ) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<PlayerProfile>(
+        builder: (_) => ProfileSetupPage(
+          initial: controller.profile,
+          editing: true,
+          onSave: controller.update,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final email = signedInEmail;
-    return _Card(
-      child: Row(
-        children: [
-          const Icon(
-            Icons.account_circle_outlined,
-            size: 20,
-            color: Colors.white70,
+    final controller = ProfileScope.maybeOf(context);
+    final profile = controller?.profile;
+    final email = profile?.email ?? signedInEmail ?? 'Signed in';
+    final complete = profile != null && profile.isComplete;
+    final updater = UpdatePromptScope.maybeOf(context);
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 10),
+      decoration: BoxDecoration(
+        color: kCobalt,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: kInk, width: 2),
+        boxShadow: const [
+          BoxShadow(
+            color: Colors.black45,
+            offset: Offset(0, 4),
+            blurRadius: 12,
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'ACCOUNT',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 1.6,
-                    color: Colors.white54,
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Player card',
+                      style: TextStyle(
+                        fontFamily: kBodyFont,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white70,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      complete ? profile.username : email,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: complete
+                          ? const TextStyle(
+                              fontFamily: kDisplayFont,
+                              fontSize: 34,
+                              height: 0.95,
+                              fontWeight: FontWeight.w900,
+                              color: Colors.white,
+                            )
+                          : const TextStyle(
+                              fontFamily: kBodyFont,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: kGold,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  'Elo ${profile?.elo ?? 1000}',
+                  style: const TextStyle(
+                    fontFamily: kBodyFont,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: kInk,
                   ),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  email ?? 'Signed in',
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white,
-                  ),
+              ),
+            ],
+          ),
+          if (complete) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 16,
+              runSpacing: 8,
+              children: [
+                _PlayerStat(
+                  label: 'Max push-ups',
+                  value: '${profile.maxPushups}',
+                ),
+                _PlayerStat(
+                  label: 'Weight',
+                  value: '${_formatNumber(profile.weightKg)} kg',
+                ),
+                _PlayerStat(
+                  label: 'Height',
+                  value: '${_formatNumber(profile.heightCm)} cm',
+                ),
+                _PlayerStat(label: 'Age', value: '${profile.age}'),
+                _PlayerStat(
+                  label: 'Record',
+                  value: '${profile.wins} wins, ${profile.losses} losses',
                 ),
               ],
             ),
+          ],
+          const SizedBox(height: 10),
+          Divider(color: Colors.white.withValues(alpha: 0.22), height: 1),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 2,
+            runSpacing: 0,
+            children: [
+              if (controller != null)
+                TextButton.icon(
+                  onPressed: () => _editProfile(context, controller),
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 8,
+                    ),
+                    minimumSize: const Size(0, 36),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    textStyle: const TextStyle(
+                      fontFamily: kBodyFont,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  icon: const Icon(Icons.edit_outlined, size: 16),
+                  label: const Text('Edit profile'),
+                ),
+              if (updater != null)
+                TextButton(
+                  onPressed: () =>
+                      unawaited(updater.checkForUpdates(manual: true)),
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.white70,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 8,
+                    ),
+                    minimumSize: const Size(0, 36),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    textStyle: const TextStyle(
+                      fontFamily: kBodyFont,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  child: const Text('Check for updates'),
+                ),
+              TextButton(
+                onPressed: signOut,
+                style: TextButton.styleFrom(
+                  foregroundColor: Colors.white70,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 8,
+                  ),
+                  minimumSize: const Size(0, 36),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  textStyle: const TextStyle(
+                    fontFamily: kBodyFont,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                child: const Text('Sign out'),
+              ),
+            ],
           ),
-          TextButton(onPressed: signOut, child: const Text('Sign out')),
         ],
       ),
     );
   }
+}
+
+class _PlayerStat extends StatelessWidget {
+  const _PlayerStat({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(
+            fontFamily: kBodyFont,
+            fontSize: 11.5,
+            fontWeight: FontWeight.w500,
+            color: Colors.white70,
+          ),
+        ),
+        const SizedBox(height: 1),
+        Text(
+          value,
+          style: const TextStyle(
+            fontFamily: kBodyFont,
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: Colors.white,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+String _formatNumber(double value) {
+  if (value == value.roundToDouble()) return value.round().toString();
+  return value
+      .toStringAsFixed(2)
+      .replaceFirst(RegExp(r'0+$'), '')
+      .replaceFirst(RegExp(r'\.$'), '');
 }
 
 String _phaseLabel(CounterUpdate s, bool running, PushupMode mode) {

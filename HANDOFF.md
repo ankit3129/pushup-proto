@@ -7,20 +7,75 @@ Shared note between coding agents. Read it before you start. Update it before yo
 - Branch: main.
 - Long-term goal: a mobile competitive app with Elo matchmaking and
   1-minute push-up matches. See OWNER_GOAL.md.
-- Last change: Normal mode now rejects knee push-ups that slipped through.
-  The knee check also reads the 3D shoulder-hip-knee angle (`kneeStraightAngle`
-  160). Earlier change: no error messages while lowering; dropout 4.0 s.
+- Last change: added the player card onboarding after sign-in, unique username
+  claims, and the automatic GitHub release update prompt. Used the Anthropic
+  frontend-design skill (saved in `.opencode/skills/frontend-design/`).
 - Latest counter tuning: knee-on-floor threshold 0.07. The knee height now
   uses the 3D world points when present, because the image points can read a
   lifted knee as low from a side or floor camera. Normal mode checks the knees
   at the top and ignores the knees during the descent.
-- Last verified: flutter analyze (no issues), flutter test (47 passed), flutter build web --release (ok), local server returns 200.
-- App served at http://127.0.0.1:8080/ (static server).
-- Version: 0.3.0+3 (tag v0.3.0).
-- APK: built by GitHub Actions (`.github/workflows/android-apk.yml`) on a `v*` tag and attached to the release. `android/app/build.gradle.kts` sets `minSdk = 28` (Android 9), because `mediapipe_vision` needs API 28. Since v0.3.0 the APK has the live camera counter: `lib/live_pose_native.dart` uses the `camera` plugin and MediaPipe Pose Landmarker live stream, with the same `PushupRepCounter`.
-- No real-camera test done yet for the two push-up modes.
+- Last verified: flutter analyze (no issues), flutter test (72 passed),
+  flutter build web --release (ok).
+- Version: 0.5.0+5. Not released yet. Latest GitHub release is still v0.4.0.
+- Accounts and the update prompt run only on the phone (`!kIsWeb`). The web
+  build runs the counter directly.
+- Firestore rules are in `firestore.rules` and `firebase.json`. They still must
+  be deployed to project `push-up-fd8ae` before profile saves work. See README.
+- No real-camera or real-phone test done yet for v0.4.0 or v0.5.0.
 
 ## Done in the last change
+
+Added the player profile questions and the update prompt, with a new visual
+identity for those screens.
+
+- Saved Anthropic's frontend-design skill to
+  `.opencode/skills/frontend-design/SKILL.md` and `LICENSE.txt`.
+- Design direction from the skill: "weigh-in card" look. Palette: chalk
+  `#E9EFE6`, ink `#10201A`, varsity cobalt `#1F44D6`, gold `#F2B233` for Elo,
+  alert `#C8372D`. Type: Barlow Condensed for headlines, usernames, and big
+  numbers; Barlow for body and forms. Fonts are bundled under SIL OFL
+  (`assets/fonts/OFL.txt`).
+- Sign-in page restyled to the chalk/cobalt look. Counter stays dark so the
+  camera feed reads clearly, with Barlow fonts and a cobalt Account player card.
+- New `lib/profile.dart`: pure Dart `PlayerProfile`, `ProfileDraft`,
+  `ProfileGender`, validation rules, and username normalization. Ranges: age
+  10 to 100, weight 25 to 300 kg, height 100 to 250 cm, max push-ups 0 to 500.
+  Username: 3 to 20 letters, numbers, or underscores. Unique regardless of
+  letter case.
+- New `lib/profile_setup_page.dart`: two-step form after first sign-in.
+  - Step 1 claims the username.
+  - Step 2 asks age, gender, weight, height, and max push-ups.
+  - A live cobalt player card at the top fills in as the player types. It has
+    a hard ink shadow, the username in condensed display type, and an Elo
+    badge.
+  - Old accounts without these fields also see the form. Edit profile in the
+    Account card opens the same form prefilled.
+- `lib/account.dart`: loads or creates `users/{uid}`, saves the profile and
+  reserves `usernames/{lowercaseName}` in one Firestore transaction, preserves
+  existing Elo/wins/losses, and frees the old username on a rename.
+  `ProfileController`/`ProfileScope` share the profile with the counter screen.
+- `firestore.rules` + `firebase.json`: own-user rule for `users/{uid}`;
+  `usernames/{name}` can be read (get) by signed-in players, created/updated/
+  deleted only by the owner. Needs deployment to Firebase.
+- New `lib/update_check.dart`: pure Dart version parsing/compare and GitHub
+  release JSON parsing. Picks `pushup-counter-prototype.apk` (or another
+  `.apk`), falls back to the release page, cleans release notes, formats size.
+- New `lib/update_service.dart`: `UpdatePromptHost` checks
+  `https://api.github.com/repos/ankit3129/pushup-proto/releases/latest` on
+  app start and on resume. If the latest tag is newer than the installed
+  version (`package_info_plus`), it shows `UpdateDialog` with release notes,
+  APK size, **Download update** (opens the APK link with `url_launcher`), and
+  **Not now**. Network/rate-limit errors stay silent. It asks once per release
+  per app session. Account card has **Check for updates** for manual testing.
+- New packages: `http`, `package_info_plus`, `url_launcher`. AndroidManifest
+  has a VIEW https query for opening the download link.
+- New tests: `test/profile_test.dart`, `test/update_check_test.dart` (25 new
+  tests, 72 total).
+- Version bumped to 0.5.0+5. To release: bump pubspec version, commit, push tag
+  `v0.5.0`; the workflow builds the APK and publishes the release, and older
+  installs will prompt to update.
+
+## Done before that: Firebase accounts
 
 Added Firebase accounts to the phone app.
 
@@ -216,32 +271,41 @@ The earlier round was too strict on a real camera. These changes loosen it:
 
 ## Next
 
-- Download the APK from the latest GitHub release and install it on the phone. Expect the UI and the "camera runs in the web build" message, not a working counter.
-- Add Android camera + pose support (reuse `lib/rep_counter.dart`, pass world landmarks), then rebuild the APK from the same workflow.
-- User tests the app on a phone browser and installs it to the home screen.
-- Other AI posts the built app to GitHub Pages (see README for the base href).
-- User tests both modes with a real camera and reports wrong messages or counts.
-- Watch the "Knees" row and its percent. If it says "not in view" while the
-  knees are on the floor, the camera needs to move back or tilt down.
-- If good reps are still rejected as flared, raise `maxElbowFlare` above 80.
-- If wide reps still count, lower it below 80.
-- If floor knees in Normal mode still count, lower `kneeOnFloorRatio` or raise
-  `minKneeVisibility`.
-- If Normal mode still rejects lifted knees, check that the mobile pose code
-  passes 3D world landmarks to `PushupRepCounter.update`.
+- Deploy `firestore.rules` to Firebase project `push-up-fd8ae` (console or
+  `firebase deploy --only firestore:rules --project push-up-fd8ae`). Profile
+  saves need the rules for `users` and `usernames`.
+- Commit is on `main`. To ship the phone update, push tag `v0.5.0` so the
+  Android APK workflow builds and publishes the release. Test the APK on a real
+  phone: sign in, finish the player card, edit the card, sign out and back in.
+- Test the update prompt: install v0.5.0, then push a newer version (for
+  example bump to 0.5.1+6 and tag `v0.5.1`). The old install should show the
+  update dialog on start or resume. Account card has **Check for updates**.
+- If profile saves fail with a permission message, the Firestore rules are not
+  deployed yet. If username claims fail, check that the `usernames` get rule
+  allows signed-in reads.
 - Fix issues the user reports, one by one.
 
 ## Open issues
 
+- The update prompt opens the APK download link in the browser. The player must
+  open the downloaded file to install it; Android may ask to allow installs
+  from the browser. The app does not download or install the APK itself.
+- The GitHub API is called without a token (60 requests per hour per IP). One
+  check on start and resume is well under the limit. A 403 or offline error is
+  ignored silently.
+- Usernames are reserved in `usernames/{lowercaseName}`. If a player deletes
+  their account, the claim is not released yet because account deletion is not
+  built.
+- Firestore rules are in the repo but not yet deployed by an agent (no Firebase
+  login here).
+- Real-phone tests are still needed for sign-in, profile setup, update prompt,
+  and both push-up modes.
 - Normal mode no longer falls back to upper-body mode. If the whole body is not
   in view at the top, Normal mode asks the user to move back so the knees are
   visible. Upper-body mode is still on in Knee push-ups when the legs are out
   of view. If the knees hide only after the descent starts, the rep counts.
 - The hand-still check is removed. A squat in front of the camera could count
   if the arms bend like a push-up and the knees pass the knee check.
-- Real-camera test still needed after the 3D elbow change. Watch the elbow
-  angle in the side panel: at the top it should be above 150, at the bottom
-  below 100.
 - The elbow flare check needs the 3D body points from the model. There is no
   image fallback for it.
 - Live camera behavior not verified by an agent; no camera is available here.

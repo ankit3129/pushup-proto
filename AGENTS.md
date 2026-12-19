@@ -6,18 +6,21 @@ Read this file and HANDOFF.md before you make changes.
 ## Project
 
 - Name: pushup_proto.
-- Type: Flutter web app. It counts push-up reps from a camera feed with on-device pose detection.
+- Type: Flutter app for Android and the web. It counts push-up reps from a camera feed with on-device pose detection.
 - Owner is new to coding. Use simple English. Short sentences. Active voice.
 - Do fixes one by one in the order the user gives.
 
 ## Stack
 
 - Flutter 3.50.3, Dart 3.14.3.
-- Only web runs. There is no Android SDK and no Xcode.
-- Dependencies: material_ui, mediapipe_vision 0.7.0, web.
+- There is no Android SDK and no Xcode on this machine. Web builds run locally. The Android APK builds on GitHub Actions.
+- Dependencies: camera, cloud_firestore, firebase_auth, firebase_core, http, material_ui, mediapipe_vision 0.7.0, package_info_plus, url_launcher, web.
 - Pose detection: mediapipe_vision PoseLandmarker in liveStream mode.
-- UI uses package:material_ui/material_ui.dart (Material 3 dark).
+- Backend: Firebase project `push-up-fd8ae` (Auth + Firestore). No game server yet.
+- UI uses package:material_ui/material_ui.dart. The counter is Material 3 dark. Sign-in, player card, and update screens use the chalk/cobalt theme in `lib/design.dart`.
+- Fonts: Barlow (body) and Barlow Condensed (display), bundled in `assets/fonts/` under the SIL Open Font License.
 - Colors.white80 does not exist in this SDK.
+- `.opencode/skills/frontend-design/` holds the Anthropic frontend-design skill used for the new screens.
 
 ## Commands
 
@@ -35,13 +38,22 @@ Run from the project root. Flutter is at C:/Users/ankit/flutter; add it to PATH 
 - lib/live_pose_web.dart: web camera + MediaPipe controller. Maps poseWorldLandmarks to PosePoint3D. Has setMode, resetCount, stall detection, camera picker.
 - lib/live_pose_native.dart: phone camera (`camera` plugin) + MediaPipe Pose Landmarker live stream. Turns each frame upright, converts YUV420 to RGBA, and passes image + 3D world landmarks to the same counter. Used on Android (dart:io).
 - lib/live_pose_stub.dart: fallback stub with setMode.
-- lib/main.dart: UI. Mode selector, side panel, message banner, setup panel.
+- lib/main.dart: UI. Mode selector, side panel, message banner, setup panel, Account player card with Edit profile and Check for updates.
+- lib/account.dart: Firebase init, AuthGate, SignInPage, loadOrCreateProfile, savePlayerProfile (username transaction), ProfileController, ProfileScope. Accounts and update checks run only on the phone (`!kIsWeb`).
+- lib/profile.dart: pure Dart PlayerProfile, ProfileDraft, ProfileGender, validation rules, normalizeUsername. No Firebase imports so tests stay fast.
+- lib/profile_setup_page.dart: two-step player card form (username, then age/gender/weight/height/max push-ups) with live cobalt card preview. Used for first sign-in and edit.
+- lib/update_check.dart: pure Dart version compare, release JSON parsing, file size and release note helpers.
+- lib/update_service.dart: `UpdatePromptHost` checks GitHub latest release on start/resume, shows `UpdateDialog`, opens the APK link. Account card calls manual check through `UpdatePromptScope`.
+- lib/design.dart: chalk/cobalt/gold palette, Barlow fonts, `chalkTheme()` and primary button style.
+- firestore.rules and firebase.json: rules for `users/{uid}` and unique `usernames/{name}`. Deploy to Firebase before profile saves work.
 - lib/skeleton_painter.dart: shared skeleton overlay used by web and phone previews.
 - lib/camera_preview_native.dart: `CameraPreview` + skeleton overlay for Android.
 - lib/camera_preview_web.dart: video + skeleton painter. Full-body points include knees (25, 26).
 - test/rep_counter_test.dart: synthetic pose() and worldPose() helpers, Sim class, 47 tests. worldPose() builds a side-view body in meters: wrist on the floor, shoulder above it, torso along -x, knee height from kneeRatio.
-- .github/workflows/android-apk.yml: builds the release APK on GitHub Actions and attaches it to the release for each `v*` tag. Use `workflow_dispatch` to run it by hand.
-- android/: Android app shell. `minSdk = 28` (Android 9), because `mediapipe_vision` needs API 28. AndroidManifest has CAMERA permission and the label "Push-up Counter". On Android, `lib/live_pose_native.dart` runs the camera + pose counter.
+- test/profile_test.dart: username, baseline, and PlayerProfile tests.
+- test/update_check_test.dart: version compare, release payload, and display helper tests.
+- .github/workflows/android-apk.yml: builds the release APK on GitHub Actions and attaches it to the release for each `v*` tag. Use `workflow_dispatch` to run it by hand. The release is what the in-app update prompt reads.
+- android/: Android app shell. `minSdk = 28` (Android 9), because `mediapipe_vision` needs API 28. AndroidManifest has CAMERA permission, the label "Push-up Counter", and a VIEW https query for opening update links. On Android, `lib/live_pose_native.dart` runs the camera + pose counter.
 
 ## Features already done
 
@@ -66,6 +78,15 @@ Run from the project root. Flutter is at C:/Users/ankit/flutter; add it to PATH 
 - During a rep, a loss of view holds the last message and keeps the phase.
   It shows no warning and waits for the person to come back up. A loss longer
   than 4.0 s cancels the rep in progress.
+- Firebase email sign-in on the phone app. Web skips accounts.
+- After sign-in, first-time players answer profile questions and get a live
+  player card: unique username, age, gender, weight, height, max push-ups.
+  Existing old accounts without these answers also see the form.
+- The Account card shows the player card (username, Elo, stats, record) and
+  opens Edit profile.
+- Automatic update prompt on the phone: checks the latest GitHub release on
+  start and resume, compares version numbers, shows release notes and a
+  Download update button that opens the APK link. Not shown on web.
 
 ## Rules for changes
 

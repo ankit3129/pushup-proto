@@ -16,8 +16,8 @@ Shared note between coding agents. Read it before you start. Update it before yo
   at the top and ignores the knees during the descent.
 - Last verified: flutter analyze (no issues), flutter test (47 passed), flutter build web --release (ok), local server returns 200.
 - App served at http://127.0.0.1:8080/ (static server).
-- Version: 0.2.0+2 (tag v0.2.0).
-- APK: built by GitHub Actions (`.github/workflows/android-apk.yml`) on a `v*` tag and attached to the release. `android/app/build.gradle.kts` sets `minSdk = 28` (Android 9), because `mediapipe_vision` needs API 28. The APK is a prototype UI build; the live camera counter is web only until Android pose code is added.
+- Version: 0.3.0+3 (tag v0.3.0).
+- APK: built by GitHub Actions (`.github/workflows/android-apk.yml`) on a `v*` tag and attached to the release. `android/app/build.gradle.kts` sets `minSdk = 28` (Android 9), because `mediapipe_vision` needs API 28. Since v0.3.0 the APK has the live camera counter: `lib/live_pose_native.dart` uses the `camera` plugin and MediaPipe Pose Landmarker live stream, with the same `PushupRepCounter`.
 - No real-camera test done yet for the two push-up modes.
 
 ## Done
@@ -34,6 +34,27 @@ Shared note between coding agents. Read it before you start. Update it before yo
   the rep still counts.
 
 ## Done in the last change
+
+Made the Android APK actually count push-ups on the phone camera.
+
+- New `lib/live_pose_native.dart`: phone camera with the `camera` plugin
+  (back camera default, camera picker, camera permission asked on start) and
+  MediaPipe Pose Landmarker in live stream mode. It turns each frame upright
+  (`uprightRotationDegrees` rules from Google's MediaPipe gallery), converts
+  YUV420 to RGBA, and passes image points turned upright plus 3D world
+  landmarks to `PushupRepCounter`.
+- New `lib/camera_preview_native.dart`: `CameraPreview` plus skeleton overlay.
+- Skeleton drawing moved to `lib/skeleton_painter.dart`, shared by web and phone.
+- `live_pose.dart` and `camera_preview.dart` now pick the native files on
+  `dart:io` (Android) and the web files on `dart.library.js_interop`.
+- Added `camera: ^0.12.2` to pubspec.
+- AndroidManifest: CAMERA permission, camera feature, label "Push-up Counter".
+- Version bumped to 0.3.0+3. README, AGENTS and the workflow release notes say
+  the APK now has the live camera counter.
+- Not tested on a real phone by an agent. The CI APK build is the first full
+  compile of the Android Dart code.
+
+## Done two changes ago
 
 Fixed a real-camera report: Normal mode let a knee push-up count, and one rep
 was missed.
@@ -54,7 +75,7 @@ was missed.
   shown and the side-panel numbers (elbow angle, elbow flare, knees) when it
   happens.
 
-## Done two changes ago
+## Done three changes ago
 
 Fixed a real-camera report: on the way down the app said the arms or knees
 were not in view. It should wait for the person to come back up.
@@ -75,7 +96,7 @@ were not in view. It should wait for the person to come back up.
 - New tests: arms out of view at the bottom show no warning and the rep counts;
   knees reading low mid-rep show no warning and the rep counts.
 
-## Done three changes ago
+## Done four changes ago
 
 Fixed a real-camera report: on the way down the app said "Keep your hands
 still" and "Show your shoulders", and no reps counted in either mode.
@@ -102,7 +123,7 @@ still" and "Show your shoulders", and no reps counted in either mode.
 - 3D world pose test helper now builds a real elbow bend and sets knee height
   relative to the hand, so 3D tests stay honest.
 
-## Done four changes ago
+## Done five changes ago
 
 Fixed a real-camera report: Normal mode rejected reps and said the knees were
 on the floor, even when the knees were lifted.
@@ -117,7 +138,7 @@ on the floor, even when the knees were lifted.
 - Note for the mobile app: rebuild the APK with this code. The old APK still
   has the bug.
 
-## Done five changes ago
+## Done six changes ago
 
 Made the web prototype feel and install like an app, with no new features
 beyond the camera and counter.
@@ -134,7 +155,7 @@ beyond the camera and counter.
   the right `--base-href`, test, privacy, and the mobile Elo plan.
 - Bumped pubspec version to 0.1.0+1.
 
-## Done six changes ago
+## Done seven changes ago
 
 On a real camera the upper body hides the knees while going down. The counter
 saw the knees at the top, then lost them mid-rep, warned "move back", and did
@@ -151,7 +172,7 @@ not count the rep.
   hide while lowering.
 - New test: knees hide during the descent, rep still counts.
 
-## Done seven changes ago
+## Done eight changes ago
 
 The earlier round was too strict on a real camera. These changes loosen it:
 

@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="true" />
     <application
-        android:label="pushup_proto"
+        android:label="Push-up Counter"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

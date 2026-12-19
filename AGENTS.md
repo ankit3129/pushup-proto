@@ -33,12 +33,15 @@ Run from the project root. Flutter is at C:/Users/ankit/flutter; add it to PATH 
 
 - lib/rep_counter.dart: pure Dart counter logic. PosePoint, PosePoint3D, PushupMode, CounterPhase, CounterTone, RepCounterConfig, OneEuroFilter, angleDegrees, PushupRepCounter, CounterUpdate.
 - lib/live_pose_web.dart: web camera + MediaPipe controller. Maps poseWorldLandmarks to PosePoint3D. Has setMode, resetCount, stall detection, camera picker.
-- lib/live_pose_stub.dart: non-web stub with setMode.
+- lib/live_pose_native.dart: phone camera (`camera` plugin) + MediaPipe Pose Landmarker live stream. Turns each frame upright, converts YUV420 to RGBA, and passes image + 3D world landmarks to the same counter. Used on Android (dart:io).
+- lib/live_pose_stub.dart: fallback stub with setMode.
 - lib/main.dart: UI. Mode selector, side panel, message banner, setup panel.
+- lib/skeleton_painter.dart: shared skeleton overlay used by web and phone previews.
+- lib/camera_preview_native.dart: `CameraPreview` + skeleton overlay for Android.
 - lib/camera_preview_web.dart: video + skeleton painter. Full-body points include knees (25, 26).
 - test/rep_counter_test.dart: synthetic pose() and worldPose() helpers, Sim class, 47 tests. worldPose() builds a side-view body in meters: wrist on the floor, shoulder above it, torso along -x, knee height from kneeRatio.
 - .github/workflows/android-apk.yml: builds the release APK on GitHub Actions and attaches it to the release for each `v*` tag. Use `workflow_dispatch` to run it by hand.
-- android/: Android app shell. `minSdk = 28` (Android 9), because `mediapipe_vision` needs API 28. `lib/live_pose_stub.dart` is used off web, so the APK has the UI but no live camera counter yet.
+- android/: Android app shell. `minSdk = 28` (Android 9), because `mediapipe_vision` needs API 28. AndroidManifest has CAMERA permission and the label "Push-up Counter". On Android, `lib/live_pose_native.dart` runs the camera + pose counter.
 
 ## Features already done
 

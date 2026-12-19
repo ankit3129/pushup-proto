@@ -45,7 +45,7 @@ If it is served from the root of a user site, omit `--base-href`.
 
 `web/.nojekyll` is included so GitHub Pages serves the build files as they are.
 
-## Android APK (prototype)
+## Android APK
 
 GitHub Actions builds a release APK for every tag that starts with `v` and
 attaches it to that GitHub release. You can also run the **Android APK**
@@ -55,9 +55,10 @@ workflow by hand from the Actions tab.
 flutter build apk --release --no-tree-shake-icons
 ```
 
-The APK is a prototype UI build. The camera counter runs in the web build,
-because `lib/live_pose_stub.dart` is used on Android. Phone camera support is
-the next step. See `HANDOFF.md`.
+The APK needs Android 9 (API 28) or newer. It runs the same pose landmarker on
+the phone camera (`lib/live_pose_native.dart`). The app asks for camera
+permission when you press **Start camera**. Video stays on the phone. The
+back camera is the default; use the camera picker to switch.
 
 ## Test
 

@@ -53,6 +53,5 @@ jobs:
             - Web app: https://ankit3129.github.io/pushup-proto/
             - Android APK: `pushup-counter-prototype.apk` (attached below).
             - Camera-based push-up counter with Normal and Knee modes.
-
-            The APK is a prototype UI build. The live camera counter runs in the
-            web build. Phone camera support is the next step. See `HANDOFF.md`.
+            - Android 9 (API 28) or newer. The app asks for camera permission
+              when you press Start camera. Video stays on the phone.

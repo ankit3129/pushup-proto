@@ -30,6 +30,13 @@ android {
         versionName = flutter.versionName
     }
 
+    // The bundled Android lint crashes on the camera plugin with AGP 9.3.1
+    // (NoSuchMethodError in JavaDocParser). Release builds do not need lint.
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.
